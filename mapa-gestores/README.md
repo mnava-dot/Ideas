@@ -40,3 +40,11 @@ una copia del Excel con la columna "GESTOR 2027" agregada a cada tabla (conserva
 ```
 python3 tools/build_axa.py Seguimiento_AXA.xlsx data/municipios.topo.json data/inmuebles.json data/axa.json salida.xlsx
 ```
+
+## Base Profuturo
+`tools/build_profuturo.py` agrupa por inmueble la hoja de regularización de Profuturo (un renglón por trámite), ubica cada
+inmueble en su municipio y le asigna gestor con la misma lógica que AXA (usando la cartera BBVA + AXA). Genera `data/profuturo.json`.
+
+```
+python3 tools/build_profuturo.py profuturo_asignacion_2027.xlsx data/municipios.topo.json data/inmuebles.json data/axa.json data/profuturo.json
+```

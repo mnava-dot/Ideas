@@ -217,6 +217,7 @@ details.incl summary{cursor:pointer;font-weight:600;font-size:12px}
         <button role="tab" id="t-mun" aria-selected="true">Municipio</button>
         <button role="tab" id="t-dist" aria-selected="false">Distancias</button>
         <button role="tab" id="t-ruta" aria-selected="false">Planificador</button>
+        <button role="tab" id="t-edo" aria-selected="false">Estados</button>
       </div>
       <div class="tabbody" id="tb"></div>
     </aside>
@@ -437,9 +438,9 @@ function search(input,box,onPick){
 search($('#q'),$('#qres'),id=>{S.mun=id;zoomToIds([id],7);if(S.tab==='ruta')S.tab='mun';setTab(S.tab)});
 
 // ---------- pestañas ----------
-function setTab(t,silent){S.tab=t;['mun','dist','ruta'].forEach(x=>$('#t-'+x).setAttribute('aria-selected',x===t));if(!silent){paint();renderTab();drawOverlay()}}
-['mun','dist','ruta'].forEach(x=>$('#t-'+x).onclick=()=>setTab(x));
-function renderTab(){({mun:tabMun,dist:tabDist,ruta:tabRuta})[S.tab]();}
+function setTab(t,silent){S.tab=t;['mun','dist','ruta','edo'].forEach(x=>$('#t-'+x).setAttribute('aria-selected',x===t));if(!silent){paint();renderTab();drawOverlay()}}
+['mun','dist','ruta','edo'].forEach(x=>$('#t-'+x).onclick=()=>setTab(x));
+function renderTab(){({mun:tabMun,dist:tabDist,ruta:tabRuta,edo:tabEdo})[S.tab]();}
 const gtag=g=>`<span style="white-space:nowrap"><span class="dot" style="background:${GC.get(g)}"></span>${g}</span>`;
 const estPill=e=>`<span class="pill ${e==='EN OPERACIÓN'||e==='ACTIVA'?'ok':/CERRADA|VENDIDO|CANCELADO|INVADIDO/.test(e)?'bad':''}">${e.toLowerCase()}</span>`;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -733,6 +734,38 @@ function planCSV(g){
     if(d.end!==S.base)L.push([i+1,f,k,clock(d.hours),'pernocta',q(M.get(d.end).properties.n),q(M.get(d.end).properties.s),'','',''].join(','));
   });
   return L.join('\n');
+}
+
+
+// ---------- resumen por estado ----------
+function edoSummary(){
+  const E=new Map();
+  for(const r of ROWS){
+    if(!ok(r)||!r[C.cve])continue;
+    const e=r[C.cve].slice(0,2);let x=E.get(e);
+    if(!x)E.set(e,x={e,s:M.get(r[C.cve]).properties.s,n:0,byC:new Map(),byG:new Map(),muns:new Map()});
+    x.n++;x.byC.set(r[C.cliente],(x.byC.get(r[C.cliente])||0)+1);x.byG.set(r[C.gestor],(x.byG.get(r[C.gestor])||0)+1);
+    const m=x.muns.get(r[C.cve])||{n:0,byG:new Map()};m.n++;m.byG.set(r[C.gestor],(m.byG.get(r[C.gestor])||0)+1);x.muns.set(r[C.cve],m);
+  }
+  return [...E.values()].sort((a,b)=>b.n-a.n);
+}
+function tabEdo(){
+  const tb=$('#tb'),L=edoSummary(),cl=CLI.filter(c=>S.cli.has(c)),multi=cl.length>1;
+  const tot={n:d3.sum(L,x=>x.n),m:d3.sum(L,x=>x.muns.size)};
+  const sinMun=ROWS.filter(r=>ok(r)&&!r[C.cve]).length;
+  tb.innerHTML=`<h3>Inmuebles por estado</h3><div class="meta">${S.cli.size===CLI.length?'Todos los clientes':cl.join(', ')||'Ningún cliente'} · con los filtros actuales</div>
+  <div class="stats"><div class="stat"><b>${fmt(tot.n)}</b><span>inmuebles</span></div><div class="stat"><b>${L.length}</b><span>estados</span></div><div class="stat"><b>${fmt(tot.m)}</b><span>municipios</span></div></div>
+  <div class="row2" style="margin-bottom:8px"><button class="btn" id="copyedo">Copiar CSV</button><span class="note">Toca un estado para ver sus municipios.</span></div>
+  <div class="tblwrap"><table><thead><tr><th>Estado</th>${multi?cl.map(c=>`<th class="n">${c}</th>`).join(''):''}<th class="n">Inm.</th><th class="n">Mpios</th><th>Gestores</th></tr></thead><tbody>
+  ${L.map(x=>{const on=S.edo===x.e;return `<tr class="click" data-edo="${x.e}"${on?' style="background:var(--chip)"':''}><td><b>${on?'▾':'▸'} ${short(x.s)}</b></td>${multi?cl.map(c=>`<td class="n">${x.byC.get(c)||''}</td>`).join(''):''}<td class="n"><b>${fmt(x.n)}</b></td><td class="n">${x.muns.size}</td><td>${[...x.byG].sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<span style="font-size:11px"><span class="dot" style="background:${GC.get(g)}"></span>${g} ${n}</span>`).join('<br>')}</td></tr>`+
+    (on?[...x.muns].sort((a,b)=>b[1].n-a[1].n).map(([id,m])=>`<tr class="click" data-go="${id}"><td style="padding-left:22px">${M.get(id).properties.n}</td>${multi?cl.map(()=>'<td></td>').join(''):''}<td class="n">${m.n}</td><td></td><td class="note">${[...m.byG.keys()].join(', ')}</td></tr>`).join(''):'')}).join('')}
+  <tr><td><b>Total</b></td>${multi?cl.map(c=>`<td class="n"><b>${fmt(d3.sum(L,x=>x.byC.get(c)||0))}</b></td>`).join(''):''}<td class="n"><b>${fmt(tot.n)}</b></td><td class="n"><b>${fmt(tot.m)}</b></td><td></td></tr>
+  </tbody></table></div>
+  ${sinMun?`<p class="note">${sinMun} inmueble sin municipio reconocido no se cuenta aquí.</p>`:''}`;
+  tb.querySelectorAll('[data-edo]').forEach(el=>el.onclick=()=>{const e=el.dataset.edo;S.edo=S.edo===e?null:e;const st=tb.scrollTop;renderTab();tb.scrollTop=st;
+    if(S.edo){const x=L.find(y=>y.e===e);zoomToIds([...x.muns.keys()],12)}});
+  tb.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>{S.mun=el.dataset.go;zoomToIds([S.mun],12);setTab('mun')});
+  $('#copyedo').onclick=e=>copyText([['estado',...(multi?cl:[]),'inmuebles','municipios','gestores'].join(','),...L.map(x=>[`"${x.s}"`,...(multi?cl.map(c=>x.byC.get(c)||0):[]),x.n,x.muns.size,`"${[...x.byG].sort((a,b)=>b[1]-a[1]).map(([g,n])=>`${g} ${n}`).join('; ')}"`].join(','))].join('\n'),e.target);
 }
 
 function refresh(){segcli();aggregate();kpis();glist();paint();renderTab();drawOverlay()}

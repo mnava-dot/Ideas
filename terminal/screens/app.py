@@ -28,6 +28,17 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/classic")
+def classic():
+    return FileResponse(STATIC / "classic.html")
+
+
+@app.get("/api/snapshot")
+def snapshot():
+    from screens.snapshot import build
+    return build()
+
+
 @app.get("/api/brief")
 def brief():
     p = config.BRIEFS_DIR / "latest.md"

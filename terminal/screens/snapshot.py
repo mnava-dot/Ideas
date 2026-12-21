@@ -61,8 +61,48 @@ def company(t: str, con) -> dict:
     bars = db.rows(con, """SELECT date AS d, close AS v, source, feed FROM bars WHERE ticker=? AND date >= ?
         QUALIFY row_number() OVER (PARTITION BY date ORDER BY source='alpaca' DESC)=1 ORDER BY date""",
                    [t, str(date.today() - timedelta(days=400))])
+    splits = db.rows(con, "SELECT ex_date, ratio FROM corporate_actions WHERE ticker=? AND kind='split' AND ratio IS NOT NULL", [t])
+    for b in bars:  # crudos en la base, ajustados por split al leer
+        f = 1.0
+        for sp in splits:
+            if str(sp["ex_date"]) > str(b["d"]):
+                f *= sp["ratio"]
+        b["v"] = b["v"] / f
+        b["d"] = str(b["d"])
     out["prices"] = bars or None
+    cover = db.rows(con, "SELECT * FROM facts WHERE ticker=? AND tag='EntityCommonStockSharesOutstanding'", [t])
+    out["quote"] = quote(t, bars, out, cover)
     return out
+
+
+def quote(t: str, bars: list[dict], co: dict, facts: list[dict]) -> dict | None:
+    """Último cierre + valuación. Valuación solo cuando precio y fundamentales están en la
+    misma moneda y por la misma acción (no ADRs que reportan en otra moneda)."""
+    if not bars:
+        return None
+    last, prev = bars[-1], bars[-2] if len(bars) > 1 else None
+    yr = [b["v"] for b in bars if b["d"] >= str(date.fromisoformat(last["d"]) - timedelta(days=365))]
+    q = {"price": last["v"], "date": last["d"], "prev": prev["v"] if prev else None,
+         "change": (last["v"] / prev["v"] - 1) if prev else None,
+         "hi52": max(yr), "lo52": min(yr), "source": f"Massive · cierre del {last['d']}" if last["source"] == "massive"
+         else f"{last['source']} ({last['feed']}) · {last['d']}"}
+    sh = [f for f in facts if f["tag"] == "EntityCommonStockSharesOutstanding" and f["unit"] == "shares"]
+    usd = co.get("currency") == "USD"
+    if sh and usd:
+        f = max(sh, key=lambda x: (str(x["period_end"]), str(x["filed"])))
+        same = [x for x in sh if x["period_end"] == f["period_end"] and x["accn"] == f["accn"]]
+        shares = sum(x["value"] for x in same)  # varias clases de acción en la portada se suman
+        m = co["metrics"]
+        q.update({"shares": shares, "shares_src": {"form": f["form"], "filed": str(f["filed"]), "accn": f["accn"],
+                                                   "date": str(f["period_end"])}})
+        q["mcap"] = last["v"] * shares
+        eps = (m.get("eps_diluted_ttm") or {}).get("value")
+        q["pe"] = last["v"] / eps if eps and eps > 0 else None
+        rev = (m.get("revenue_ttm") or {}).get("value")
+        q["ps"] = q["mcap"] / rev if rev else None
+    elif not usd:
+        q["valuation_note"] = f"Reporta en {co.get('currency')} y cotiza como ADR: no calculo P/U para no mezclar monedas."
+    return q
 
 
 def build() -> dict:
@@ -74,7 +114,7 @@ def build() -> dict:
     macro = core.get_macro(config.FRED_SERIES)["series"]
     return {
         "generated_et": now_et().strftime("%Y-%m-%d %H:%M"),
-        "holdings": holdings, "indices": [{"ticker": i["ticker"], "name": i["name"], "prices": i["prices"]} for i in idx],
+        "holdings": holdings, "indices": [{"ticker": i["ticker"], "name": i["name"], "prices": i["prices"], "quote": i["quote"]} for i in idx],
         "top": core.top_filings(since=str(date.today() - timedelta(days=45)), limit=12),
         "macro": macro, "calendar": core.release_calendar(21), "alerts": alerts,
         "brief": brief.read_text() if brief.exists() else "",

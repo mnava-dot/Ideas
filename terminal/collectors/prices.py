@@ -21,6 +21,15 @@ from timeutil import ET
 
 ALPACA = "https://data.alpaca.markets"
 LIMITER = RateLimiter(3)
+# Plan gratis de Massive: 5 llamadas por minuto. Con plan de pago sube MASSIVE_PER_MIN.
+MASSIVE_LIMITER = RateLimiter(config.MASSIVE_PER_MIN / 60)
+
+
+def _massive_session() -> requests.Session:
+    """La clave va en el header Authorization (no en la URL, así no queda en logs)."""
+    s = requests.Session()
+    s.headers["Authorization"] = f"Bearer {config.MASSIVE_API_KEY}"
+    return s
 
 
 def _alpaca_session() -> requests.Session:
@@ -76,30 +85,33 @@ def alpaca_actions(symbols: list[str], start: str) -> list[tuple]:
 
 
 def massive_bars(symbol: str, start: str) -> list[tuple]:
-    s = requests.Session()
+    s = _massive_session()
     now = db.utcnow()
     url = f"{config.MASSIVE_BASE_URL}/v2/aggs/ticker/{symbol}/range/1/day/{start}/{date.today()}"
-    r = get(s, url, limiter=RateLimiter(0.2), params={"adjusted": "false", "sort": "asc", "limit": 50000,
-                                                       "apiKey": config.MASSIVE_API_KEY})
+    r = get(s, url, limiter=MASSIVE_LIMITER, params={"adjusted": "false", "sort": "asc", "limit": 50000})
     r.raise_for_status()
     out = []
     for b in r.json().get("results", []) or []:
         ts = datetime.fromtimestamp(b["t"] / 1000, tz=timezone.utc)
-        out.append((symbol, _session_date(ts), ts.replace(tzinfo=None), b["o"], b["h"], b["l"], b["c"],
+        # La barra diaria de Massive arranca cerca de medianoche (a veces unas horas antes en ET):
+        # se redondea al día de sesión más cercano.
+        out.append((symbol, _session_date(ts + timedelta(hours=12)), ts.replace(tzinfo=None), b["o"], b["h"], b["l"], b["c"],
                     b["v"], b.get("vw"), "massive", "eod", now))
     return out
 
 
-def massive_actions(symbol: str) -> list[tuple]:
-    s = requests.Session()
+def massive_actions(symbol: str, dividends: bool = False) -> list[tuple]:
+    s = _massive_session()
     now = db.utcnow()
     out = []
-    key = {"apiKey": config.MASSIVE_API_KEY, "ticker": symbol, "limit": 1000}
-    r = get(s, f"{config.MASSIVE_BASE_URL}/v3/reference/splits", limiter=RateLimiter(0.2), params=key)
+    key = {"ticker": symbol, "limit": 1000}
+    r = get(s, f"{config.MASSIVE_BASE_URL}/v3/reference/splits", limiter=MASSIVE_LIMITER, params=key)
     if r.ok:
         for a in r.json().get("results", []):
             out.append((symbol, a["execution_date"], "split", a["split_to"] / a["split_from"], None, "massive", now))
-    r = get(s, f"{config.MASSIVE_BASE_URL}/v3/reference/dividends", limiter=RateLimiter(0.2), params=key)
+    if not dividends:
+        return out
+    r = get(s, f"{config.MASSIVE_BASE_URL}/v3/reference/dividends", limiter=MASSIVE_LIMITER, params=key)
     if r.ok:
         for a in r.json().get("results", []):
             out.append((symbol, a["ex_dividend_date"], "dividend", None, a.get("cash_amount"), "massive", now))
@@ -133,11 +145,15 @@ def run(symbols: list[str] | None = None, years: int = 3) -> None:
             bars += alpaca_bars(chunk, start)
             actions += alpaca_actions(chunk, start)
     elif config.MASSIVE_API_KEY:
-        print(f"Precios · Massive EOD · {len(symbols)} símbolos desde {start}")
+        start = max(start, str(date.today() - timedelta(days=730)))  # plan gratis: 2 años
+        print(f"Precios · Massive EOD · {len(symbols)} símbolos desde {start} "
+              f"(~{len(symbols) * 2 * 60 // config.MASSIVE_PER_MIN // 60 + 1} min con {config.MASSIVE_PER_MIN} llamadas/min)")
         bars, actions = [], []
         for sym in symbols:
-            bars += massive_bars(sym, start)
+            got = massive_bars(sym, start)
+            bars += got
             actions += massive_actions(sym)
+            print(f"  {sym}: {len(got)} días" + (f", último cierre {got[-1][6]} ({got[-1][1]})" if got else ""), flush=True)
     else:
         sys.exit("Falta ALPACA_KEY_ID/ALPACA_SECRET_KEY (o MASSIVE_API_KEY) en .env.")
     with db.write() as con:

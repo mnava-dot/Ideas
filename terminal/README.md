@@ -45,7 +45,7 @@ La pantalla muestra una etiqueta **DEMO · datos ficticios** mientras usas esa b
 1. `cp .env.example .env` y llena:
    - `SEC_USER_AGENT="Tu Nombre tu@correo.com"` (la SEC lo exige; no hay clave)
    - `FRED_API_KEY` gratis en fredaccount.stlouisfed.org/apikeys
-   - `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY` (plan Basic gratis) o `MASSIVE_API_KEY`
+   - `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY` (plan Basic gratis) o `MASSIVE_API_KEY` (massive.com, plan gratis: cierres diarios, 2 años, 5 llamadas/min; `MASSIVE_PER_MIN` si tienes plan de pago). Con precios, la pantalla calcula valor de mercado, P/U y P/Ventas usando las acciones en circulación de la portada del último filing.
    - Para el analista: `ant auth login` o `ANTHROPIC_API_KEY`
 2. Edita `watchlist.txt` (empieza con diez nombres) e `indices.txt`.
 3. Construye capa por capa. Cada paso funciona solo:

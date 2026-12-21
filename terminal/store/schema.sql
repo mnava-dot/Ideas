@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS metrics (
     ticker      VARCHAR NOT NULL,
     metric      VARCHAR NOT NULL,
     value       DOUBLE,
+    unit        VARCHAR,                   -- USD, TWD... (NULL en razones)
     period_end  DATE,
     filed       DATE,
     accn        VARCHAR,
@@ -133,6 +134,7 @@ CREATE TABLE IF NOT EXISTS metrics (
 -- vista ancha para que el screener escriba SQL simple
 CREATE OR REPLACE VIEW screen_universe AS
 SELECT ticker,
+       max(CASE WHEN metric='revenue_ttm'        THEN unit END)  AS currency,
        max(CASE WHEN metric='revenue_ttm'        THEN value END) AS revenue_ttm,
        max(CASE WHEN metric='revenue_growth_yoy' THEN value END) AS revenue_growth_yoy,
        max(CASE WHEN metric='net_income_ttm'     THEN value END) AS net_income_ttm,

@@ -67,10 +67,13 @@ def base_brief() -> str:
             continue
         m = {x["metric"]: x for x in r}
         g = lambda k, f: f(m[k]["value"]) if k in m else "n/d"  # noqa: E731
+        cur = (m.get("revenue_ttm") or {}).get("unit") or "USD"
+        money = lambda v: ("-" if v < 0 else "") + ("$" if cur == "USD" else cur + " ") + (  # noqa: E731
+            f"{abs(v)/1e9:,.1f} B" if abs(v) >= 1e9 else f"{abs(v)/1e6:,.0f} M")
         src = max(r, key=lambda x: x["filed"] or "")
-        lines.append(f"| {t} | {g('revenue_ttm', lambda v: f'${v/1e9:,.1f} B')} | "
+        lines.append(f"| {t} | {g('revenue_ttm', money)} | "
                      f"{g('revenue_growth_yoy', lambda v: f'{v*100:+.1f}%')} | {g('gross_margin_ttm', lambda v: f'{v*100:.1f}%')} | "
-                     f"{g('net_income_ttm', lambda v: f'${v/1e9:,.1f} B')} | {src['form']}, filed {src['filed']}, periodo al {src['period_end']} |")
+                     f"{g('net_income_ttm', money)} | {src['form']}, filed {src['filed']}, periodo al {src['period_end']} |")
 
     # 2. filings desde el último cierre (16:00 ET del día hábil anterior)
     last_close = today - timedelta(days=3 if today.weekday() == 0 else 1)

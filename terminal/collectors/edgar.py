@@ -123,13 +123,13 @@ def recompute_metrics(tickers: list[str] | None = None) -> int:
             tickers = [r[0] for r in con.execute("SELECT DISTINCT ticker FROM facts WHERE ticker IS NOT NULL").fetchall()]
         n = 0
         for t in tickers:
-            facts = db.rows(con, "SELECT * FROM facts WHERE ticker = ? AND taxonomy = 'us-gaap'", [t])
+            facts = db.rows(con, "SELECT * FROM facts WHERE ticker = ? AND taxonomy IN ('us-gaap','ifrs-full')", [t])
             metrics = compute_metrics(facts)
             con.execute("DELETE FROM metrics WHERE ticker = ?", [t])
             for name, m in metrics.items():
                 latest_src = max(m["sources"], key=lambda x: x["filed"])
-                con.execute("INSERT INTO metrics VALUES (?,?,?,?,?,?,?,?,?)",
-                            [t, name, m["value"], m["period_end"], latest_src["filed"], latest_src["accn"],
+                con.execute("INSERT INTO metrics VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            [t, name, m["value"], m.get("unit"), m["period_end"], latest_src["filed"], latest_src["accn"],
                              latest_src["form"], json.dumps({"method": m["method"], "sources": m["sources"]}),
                              db.utcnow()])
                 n += 1

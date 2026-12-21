@@ -11,27 +11,31 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-# Concepto lógico -> etiquetas us-gaap candidatas, en orden de preferencia
+# Concepto lógico -> etiquetas candidatas, en orden de preferencia.
+# us-gaap para empresas de EE.UU.; ifrs-full para extranjeras que presentan 20-F (TSM, NU...).
 CONCEPTS: dict[str, list[str]] = {
     "revenue": [
         "Revenues",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "RevenueFromContractWithCustomerIncludingAssessedTax",
         "SalesRevenueNet",
+        "Revenue",                                   # ifrs-full
+        "RevenueFromContractsWithCustomers",         # ifrs-full
     ],
-    "cost_of_revenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
+    "cost_of_revenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfSales"],
     "gross_profit": ["GrossProfit"],
-    "operating_income": ["OperatingIncomeLoss"],
-    "net_income": ["NetIncomeLoss", "ProfitLoss"],
-    "eps_diluted": ["EarningsPerShareDiluted"],
+    "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "net_income": ["NetIncomeLoss", "ProfitLoss", "ProfitLossAttributableToOwnersOfParent"],
+    "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
     "total_liabilities": ["Liabilities"],
     "stockholders_equity": [
         "StockholdersEquity",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "EquityAttributableToOwnersOfParent", "Equity",
     ],
     "total_assets": ["Assets"],
-    "long_term_debt": ["LongTermDebt", "LongTermDebtNoncurrent"],
-    "cash": ["CashAndCashEquivalentsAtCarryingValue"],
+    "long_term_debt": ["LongTermDebt", "LongTermDebtNoncurrent", "NoncurrentPortionOfNoncurrentBorrowings"],
+    "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"],
 }
 
 FLOW = {"revenue", "cost_of_revenue", "gross_profit", "operating_income", "net_income", "eps_diluted"}
@@ -87,6 +91,25 @@ def pick_tag(facts: list[dict], concept: str) -> list[dict]:
     tag = max(by_tag, key=lambda t: (max(str(f["period_end"]) for f in by_tag[t]),
                                      -CONCEPTS[concept].index(t)))
     return by_tag[tag]
+
+
+def money_rows(rows: list[dict], per_share: bool = False) -> list[dict]:
+    """Filtra a una sola moneda: la principal de la empresa (USD, TWD, ...).
+    per_share=True para valores por acción (USD/shares)."""
+    rows = [f for f in rows if ("/shares" in f["unit"]) == per_share and (per_share or f["unit"] not in ("shares", "pure"))]
+    if not rows:
+        return []
+    # la moneda con más datos (un 20-F trae una conversión a USD de un solo año; no se mezcla)
+    counts: dict[str, int] = {}
+    for f in rows:
+        counts[f["unit"]] = counts.get(f["unit"], 0) + 1
+    latest = max(rows, key=lambda f: (str(f["period_end"]), str(f["filed"])))["unit"]
+    unit = max(counts, key=lambda u: (counts[u], u == latest))
+    return [f for f in rows if f["unit"] == unit]
+
+
+def currency(rows: list[dict]) -> str | None:
+    return rows[0]["unit"].split("/")[0] if rows else None
 
 
 def ttm(facts: list[dict]) -> dict | None:
@@ -161,17 +184,22 @@ def concept_value(facts: list[dict], concept: str) -> dict | None:
     rows = pick_tag(facts, concept)
     if not rows:
         return None
-    unit = "USD/shares" if concept == "eps_diluted" else "USD"
-    rows = [f for f in rows if f["unit"] == unit]
-    return ttm(rows) if concept in FLOW else latest_instant(rows)
+    rows = money_rows(rows, concept == "eps_diluted")
+    if not rows:
+        return None
+    res = ttm(rows) if concept in FLOW else latest_instant(rows)
+    if res:
+        res["unit"] = rows[0]["unit"]
+    return res
 
 
 def compute_metrics(facts: list[dict]) -> dict[str, dict]:
     """Métricas del screener para una empresa. Cada una con sus fuentes."""
     m: dict[str, dict] = {}
-    rev_rows = [f for f in pick_tag(facts, "revenue") if f["unit"] == "USD"]
+    rev_rows = money_rows(pick_tag(facts, "revenue"))
     rev = ttm(rev_rows)
     if rev:
+        rev["unit"] = rev_rows[0]["unit"]
         m["revenue_ttm"] = rev
         prev = ttm_year_ago(rev_rows)
         if prev and prev["value"]:

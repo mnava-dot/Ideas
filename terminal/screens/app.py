@@ -55,6 +55,18 @@ def watchlist(days: int = 90):
     return out
 
 
+def _annual_revenue(ticker: str) -> list[dict]:
+    """Ingresos anuales (empresas extranjeras con 20-F no reportan trimestres en XBRL)."""
+    from store import db, fundamentals as fx
+    with db.read() as con:
+        facts = db.rows(con, "SELECT * FROM facts WHERE ticker=? AND taxonomy IN ('us-gaap','ifrs-full')", [ticker.upper()])
+    rows = [f for f in fx.dedupe(fx.money_rows(fx.pick_tag(facts, "revenue"))) if f["period_start"]
+            and 340 <= (date.fromisoformat(str(f["period_end"])[:10]) - date.fromisoformat(str(f["period_start"])[:10])).days <= 380]
+    rows = sorted(rows, key=lambda f: str(f["period_end"]))[-8:]
+    return [{"period_end": str(f["period_end"])[:10], "value": f["value"], "method": "año fiscal reportado",
+             "annual": True, "sources": [fx.cite(f)]} for f in rows]
+
+
 @app.get("/api/chart/{ticker}")
 def chart(ticker: str, days: int = 365):
     p = _series(ticker, days)
@@ -62,11 +74,16 @@ def chart(ticker: str, days: int = 365):
         # sin precios: ingresos trimestrales reales de la SEC, con sus filings
         fin = core.get_financials(ticker, ["revenue"], n_quarters=12)
         q = fin.get("concepts", {}).get("revenue", {}).get("quarters")
+        if not isinstance(q, list) or len(q) < 2:  # p.ej. 20-F: solo cifras anuales
+            q = _annual_revenue(ticker)
         if not isinstance(q, list) or not q:
             return {"ticker": ticker.upper(), "missing": True}
         f = core.get_filings(ticker, ["10-K", "10-Q"], q[0]["period_end"], 200)["filings"]
         f = [] if f == core.NOT_IN_DATA else f
-        return {"ticker": ticker.upper(), "kind": "revenue", "label": "Ingresos del trimestre",
+        unit = fin["concepts"]["revenue"].get("unit") or "USD"
+        annual = bool(q[0].get("annual"))
+        return {"ticker": ticker.upper(), "kind": "revenue", "unit": unit,
+                "label": "Ingresos del año" if annual else "Ingresos del trimestre",
                 "source": "SEC EDGAR (XBRL)", "bars": [{"d": x["period_end"], "c": x["value"],
                 "src": f"{x['sources'][0]['form']}, filed {x['sources'][0]['filed']}", "method": x["method"]} for x in q],
                 "filings": [{"d": x["filing_date"], "form": x["form"], "items": x["item_labels"], "url": x["url"],

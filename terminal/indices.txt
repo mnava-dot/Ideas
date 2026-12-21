@@ -1,6 +1,3 @@
 # ETFs de índices para tu panel WEI (precios), uno por línea
 SPY
 QQQ
-IWM
-DIA
-TLT

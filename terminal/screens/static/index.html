@@ -39,7 +39,7 @@ main { display: grid; gap: 12px; padding: 12px 16px 90px; grid-template-columns:
 section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 12px; min-width: 0; }
 section h2 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px;
              font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
-#brief { grid-column: span 6; max-height: 300px; overflow: auto; }
+#brief { grid-column: span 6; max-height: 520px; overflow: auto; }
 #watch { grid-column: span 4; } #markets { grid-column: span 2; }
 #macro, #filings, #screener { grid-column: span 2; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; } main > section { grid-column: auto !important; } }
@@ -103,14 +103,14 @@ pre { white-space: pre-wrap; font: 12px var(--mono); background: var(--surface-2
     <h2>Screener <span class="key">EQS</span></h2>
     <select id="preset" aria-label="Screens guardados">
       <option value="">— screens guardados —</option>
-      <option>SELECT ticker, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
+      <option>SELECT ticker, currency AS moneda, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
 FROM screen_universe
 WHERE net_income_ttm > 0 AND revenue_growth_yoy > 0.20 AND debt_to_equity < 1
 ORDER BY revenue_growth_yoy DESC</option>
-      <option>SELECT ticker, round(gross_margin_ttm*100,1) AS margen_bruto_pct, round(operating_margin_ttm*100,1) AS margen_op_pct
+      <option>SELECT ticker, round(gross_margin_ttm*100,1) AS margen_bruto_pct, round(operating_margin_ttm*100,1) AS margen_op_pct, latest_filed AS ultimo_filing
 FROM screen_universe ORDER BY gross_margin_ttm DESC NULLS LAST</option>
     </select>
-    <textarea id="sql" aria-label="SQL">SELECT ticker, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
+    <textarea id="sql" aria-label="SQL">SELECT ticker, currency AS moneda, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
 FROM screen_universe
 WHERE net_income_ttm > 0 AND revenue_growth_yoy > 0.20 AND debt_to_equity < 1
 ORDER BY revenue_growth_yoy DESC</textarea>
@@ -133,7 +133,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = (x, d = 2) => x == null ? "—" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const pct = x => x == null ? "—" : `<span class="${x >= 0 ? "up" : "down"}">${x >= 0 ? "▲ +" : "▼ −"}${num(Math.abs(x))}%</span>`;
-const big = x => x == null ? "—" : Math.abs(x) >= 1e9 ? `$${num(x / 1e9)} B` : Math.abs(x) >= 1e6 ? `$${num(x / 1e6)} M` : num(x);
+const big = (x, cur = "USD") => { const p = cur === "USD" ? "$" : cur + " ";
+  const s = x < 0 ? "−" : "", a = Math.abs(x);
+  return x == null ? "—" : a >= 1e9 ? `${s}${p}${num(a / 1e9)} B` : a >= 1e6 ? `${s}${p}${num(a / 1e6)} M` : num(x); };
 const et = iso => iso ? new Date(iso.endsWith("Z") ? iso : iso + "Z").toLocaleString("es-MX", {timeZone: "America/New_York", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + " ET" : "";
 const get = u => fetch(u).then(r => r.json());
 const post = (u, b) => fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)}).then(r => r.json());
@@ -172,7 +174,7 @@ function lineChart(el, data) {
   if (!data.bars?.length) { svg.innerHTML = `<text x="12" y="30" fill="var(--text-secondary)">No está en mis datos.</text>`; return; }
   const xs = data.bars.map(b => +new Date(b.d)), ys = data.bars.map(b => b.c);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .08 || 1;
-  const rev = data.kind === "revenue", fy = v => rev ? big(v) : num(v);
+  const rev = data.kind === "revenue", fy = v => rev ? big(v, data.unit) : num(v);
   const X = t => m.l + (t - x0) / (x1 - x0 || 1) * (W - m.l - m.r), Y = v => H - m.b - (v - (lo - pad)) / (hi - lo + 2 * pad) * (H - m.t - m.b);
   let g = "";
   for (let k = 0; k <= 4; k++) { const v = lo - pad + (hi - lo + 2 * pad) * k / 4;
@@ -199,7 +201,7 @@ function lineChart(el, data) {
     xh.setAttribute("x1", X(xs[j])); xh.setAttribute("x2", X(xs[j])); xh.setAttribute("opacity", ".6");
     dot.setAttribute("cx", X(xs[j])); dot.setAttribute("cy", Y(b.c)); dot.setAttribute("opacity", "1");
     tip.style.display = "block";
-    tip.innerHTML = `<b>${data.ticker}</b> ${b.d}<br>${rev ? esc(data.label) + " " + big(b.c) : "Cierre $" + num(b.c)}<br><span class="muted">${esc(b.src || data.source)}${b.method ? " · " + esc(b.method) : ""}</span>` +
+    tip.innerHTML = `<b>${data.ticker}</b> ${b.d}<br>${rev ? esc(data.label) + " " + big(b.c, data.unit) : "Cierre $" + num(b.c)}<br><span class="muted">${esc(b.src || data.source)}${b.method ? " · " + esc(b.method) : ""}</span>` +
       fl.map(f => `<br>■ ${esc(f.form)} ${esc(f.items.join("; "))}`).join("");
     const left = X(xs[j]) / W * r.width; tip.style.left = Math.min(left + 12, r.width - 290) + "px"; tip.style.top = "8px";
   };
@@ -215,7 +217,7 @@ async function showChart(t) {
   if (d.missing) { lineChart($("#chart"), {bars: []}); $("#chartnote").textContent = `${t}: no está en mis datos.`; return; }
   lineChart($("#chart"), d);
   $("#chartnote").textContent = d.kind === "revenue"
-    ? `${t} · ${d.label}, últimos ${d.bars.length} trimestres · ${d.source} · sin precios en mis datos (falta clave de Alpaca/Massive) · ■ = 10-K/10-Q`
+    ? `${t} · ${d.label}, últimos ${d.bars.length} ${d.label.includes("año") ? "años" : "trimestres"} · ${d.source} · sin precios en mis datos (falta clave de Alpaca/Massive) · ■ = 10-K/10-Q`
     : `${t} · ${d.bars.length} sesiones · ${d.source} · ■ = fecha de filing (${d.filings.length}) · clic en un ■ abre el filing`;
 }
 
@@ -285,7 +287,7 @@ function faHtml(d) {
   for (const [k, v] of Object.entries(d.concepts)) {
     const x = v.ttm || v.latest; if (!x || typeof x === "string") { h += `<tr><td>${k}</td><td colspan=2 class=muted>no está en mis datos</td></tr>`; continue; }
     const s = x.sources[x.sources.length - 1];
-    h += `<tr><td>${k}<div class=muted>${esc(x.method)}</div></td><td class=n>${k === "eps_diluted" ? "$" + num(x.value) : big(x.value)}</td>` +
+    h += `<tr><td>${k}<div class=muted>${esc(x.method)}</div></td><td class=n>${k === "eps_diluted" ? (v.unit || "USD").split("/")[0].replace("USD", "$") + " " + num(x.value) : big(x.value, v.unit)}</td>` +
          `<td class=muted>${esc(s.form)}, filed ${esc(s.filed)}<br>${esc(s.accn)}</td></tr>`;
   }
   return h + "</table>";

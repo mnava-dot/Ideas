@@ -1,4 +1,11 @@
-# Una acción por línea. Empieza con diez nombres (guía, sección 05).
-AAPL
-MSFT
+# Tus inversiones. Una acción por línea.
+MU
 NVDA
+CIFR
+WULF
+NU
+UBER
+VST
+CRDO
+OSCR
+TSM

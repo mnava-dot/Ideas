@@ -75,9 +75,9 @@ def cmd_friday(args):
     """Toma 10 números al azar de la base y los rastrea a su filing."""
     from store import db
     with db.read() as con:
-        facts = db.rows(con, """SELECT ticker, cik, tag, unit, period_start, period_end, value, form, filed, accn
-            FROM facts WHERE taxonomy='us-gaap' AND form IN ('10-K','10-Q')
-            AND tag IN ('Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','NetIncomeLoss',
+        facts = db.rows(con, """SELECT ticker, cik, taxonomy, tag, unit, period_start, period_end, value, form, filed, accn
+            FROM facts WHERE taxonomy IN ('us-gaap','ifrs-full') AND form IN ('10-K','10-Q','20-F','40-F')
+            AND tag IN ('Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','NetIncomeLoss','Revenue','ProfitLoss','Equity',
                         'GrossProfit','OperatingIncomeLoss','StockholdersEquity','Liabilities','Assets')
             AND filed >= current_date - INTERVAL 400 DAY""")
     if not facts:
@@ -93,7 +93,7 @@ def cmd_friday(args):
         url = f"https://www.sec.gov/Archives/edgar/data/{int(f['cik'])}/{f['accn'].replace('-', '')}/"
         status = ""
         if session:
-            r = get(session, f"{DATA}/api/xbrl/companyconcept/CIK{f['cik']}/us-gaap/{f['tag']}.json", limiter=LIMITER)
+            r = get(session, f"{DATA}/api/xbrl/companyconcept/CIK{f['cik']}/{f['taxonomy']}/{f['tag']}.json", limiter=LIMITER)
             match = r.ok and any(it.get("accn") == f["accn"] and it.get("end") == f["period_end"]
                                  and (it.get("start") or None) == f["period_start"] and float(it["val"]) == f["value"]
                                  for it in r.json().get("units", {}).get(f["unit"], []))

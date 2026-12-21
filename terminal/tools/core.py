@@ -37,9 +37,9 @@ def get_financials(ticker: str, concepts: list[str] | None = None, as_of: str = 
     concepts = concepts or ["revenue", "gross_profit", "operating_income", "net_income",
                             "eps_diluted", "total_liabilities", "stockholders_equity", "cash"]
     with db.read() as con:
-        facts = db.rows(con, "SELECT * FROM facts WHERE ticker=? AND taxonomy='us-gaap'", [t])
+        facts = db.rows(con, "SELECT * FROM facts WHERE ticker=? AND taxonomy IN ('us-gaap','ifrs-full')", [t])
         company = db.rows(con, "SELECT * FROM companies WHERE ticker=?", [t])
-        metrics = db.rows(con, "SELECT metric, value, period_end, filed, accn, form, note FROM metrics WHERE ticker=?", [t])
+        metrics = db.rows(con, "SELECT metric, value, unit, period_end, filed, accn, form, note FROM metrics WHERE ticker=?", [t])
     if not facts:
         return {"ticker": t, "result": NOT_IN_DATA}
     facts = fx.dedupe(facts, as_of)
@@ -50,8 +50,8 @@ def get_financials(ticker: str, concepts: list[str] | None = None, as_of: str = 
             out["concepts"][c] = {"result": f"concepto desconocido; usa uno de {list(fx.CONCEPTS)}"}
             continue
         rows = fx.pick_tag(facts, c)
-        unit = "USD/shares" if c == "eps_diluted" else "USD"
-        rows = [f for f in rows if f["unit"] == unit]
+        rows = fx.money_rows(rows, c == "eps_diluted")
+        unit = rows[0]["unit"] if rows else None
         if not rows:
             out["concepts"][c] = {"result": NOT_IN_DATA}
             continue
@@ -194,9 +194,9 @@ def get_prices(ticker: str, start: str | None = None, end: str | None = None, ad
 
 # 6 ---------------------------------------------------------------------------
 SCREEN_HELP = """Tablas y vistas (DuckDB, solo lectura):
-- screen_universe(ticker, revenue_ttm, revenue_growth_yoy [0.2 = 20%], net_income_ttm, gross_margin_ttm,
+- screen_universe(ticker, currency [USD, TWD...: no compares montos de distinta moneda], revenue_ttm, revenue_growth_yoy [0.2 = 20%], net_income_ttm, gross_margin_ttm,
   operating_margin_ttm, total_liabilities, stockholders_equity, debt_to_equity, eps_diluted_ttm, latest_filed)
-- metrics(ticker, metric, value, period_end, filed, accn, form, note)
+- metrics(ticker, metric, value, unit, period_end, filed, accn, form, note)
 - facts(ticker, taxonomy, tag, unit, period_start, period_end, value, fy, fp, form, filed, accn)
 - bars(ticker, date, open, high, low, close, volume, source, feed)
 - observations(series_id, date, value, vintage['latest'|'first'], realtime_start)

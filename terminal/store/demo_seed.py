@@ -108,8 +108,8 @@ def seed() -> None:
             filings.append((accn, cik, t, name, "4", None, d, datetime.combine(d, datetime.min.time()) + timedelta(hours=20),
                             None, f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/",
                             "form4.xml", "DEMO", now))
-        con.executemany("INSERT OR IGNORE INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", facts)
-        con.executemany("INSERT OR IGNORE INTO filings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", filings)
+        db.bulk_insert(con, "facts", facts)
+        db.bulk_insert(con, "filings", filings)
         con.executemany("INSERT OR IGNORE INTO filing_text VALUES (?,?,?)", texts)
 
         # precios: caminata aleatoria en días hábiles; ZZINI hace split 2x1
@@ -126,7 +126,7 @@ def seed() -> None:
                     bars.append((t, d, ts, o, max(o, px) * 1.005, min(o, px) * 0.995, px,
                                  random.randint(2, 9) * 1e6, (o + px) / 2, "alpaca", "DEMO", now))
                 d += timedelta(days=1)
-        con.executemany("INSERT INTO bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", bars)
+        db.bulk_insert(con, "bars", bars)
         con.execute("INSERT INTO corporate_actions VALUES ('ZZINI','2026-06-15','split',2,NULL,'DEMO',?)", [now])
 
         # macro: valores ficticios con primera impresión y revisión
@@ -156,7 +156,7 @@ def seed() -> None:
                 first = v * (1 + (0.01 if sid == "PAYEMS" else 0.002))
                 obs.append((sid, d, first, "first", min(TODAY, d + timedelta(days=30 if freq == "M" else 1)), None, "DEMO", now))
                 obs.append((sid, d, v, "latest", min(TODAY, d + timedelta(days=60 if freq == "M" else 1)), None, "DEMO", now))
-        con.executemany("INSERT OR IGNORE INTO observations VALUES (?,?,?,?,?,?,?,?)", obs)
+        db.bulk_insert(con, "observations", obs)
         for rid, name in {(10, "Consumer Price Index"), (50, "Employment Situation"), (18, "H.15 Selected Interest Rates")}:
             for k in (0, 3, 9, 17):
                 con.execute("INSERT OR IGNORE INTO release_dates VALUES (?,?,?)", [rid, name, TODAY + timedelta(days=k + rid % 5)])

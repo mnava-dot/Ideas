@@ -100,10 +100,25 @@ def poll_feed(s: requests.Session, form: str, count: int = 100) -> list[dict]:
 
 # --- leer el filing ---------------------------------------------------------
 
-def primary_documents(s: requests.Session, index_url: str) -> list[str]:
+def primary_documents(s: requests.Session, index_url: str) -> list[tuple[str, str]]:
+    """(url, tipo) de cada documento de la tabla del índice, en orden de secuencia.
+    El documento principal es la fila cuyo tipo es la forma (8-K, 4...)."""
     page = get(s, index_url, limiter=LIMITER).text
-    return ["https://www.sec.gov" + h for h in
-            re.findall(r'href="(/Archives/edgar/data/[^"]+\.(?:htm|html|txt|xml))"', page)]
+    out = []
+    for row in re.findall(r"<tr>(.*?)</tr>", page, re.S):
+        link = re.search(r'href="(?:/ix\?doc=)?(/Archives/edgar/data/[^"]+)"', row)
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        if link and len(cells) >= 4:
+            out.append(("https://www.sec.gov" + link.group(1), html_to_text(cells[3])))
+    return out
+
+
+def _main_doc(docs: list[tuple[str, str]], form: str, ext: tuple[str, ...]) -> str | None:
+    docs = [(u, t) for u, t in docs if u.endswith(ext)]
+    for u, t in docs:
+        if t.upper().startswith(form.upper()):
+            return u
+    return docs[0][0] if docs else None
 
 
 def html_to_text(raw: str) -> str:
@@ -113,17 +128,19 @@ def html_to_text(raw: str) -> str:
 
 
 def read_8k(s: requests.Session, index_url: str) -> tuple[str | None, str]:
-    docs = [d for d in primary_documents(s, index_url) if d.endswith((".htm", ".html", ".txt"))]
-    if not docs:
+    doc = _main_doc(primary_documents(s, index_url), "8-K", (".htm", ".html", ".txt"))
+    if not doc:
         return None, ""
-    return docs[0], html_to_text(get(s, docs[0], limiter=LIMITER).text)
+    return doc, html_to_text(get(s, doc, limiter=LIMITER).text)
 
 
 def read_form4(s: requests.Session, index_url: str) -> tuple[str | None, str]:
-    docs = [d for d in primary_documents(s, index_url) if d.endswith(".xml") and "/xsl" not in d]
-    if not docs:
+    # la tabla enlaza la vista con estilo (.../xslF345X06/form4.xml); el XML crudo es la misma ruta sin esa carpeta
+    docs = [(re.sub(r"/xsl[^/]+/", "/", u), t) for u, t in primary_documents(s, index_url)]
+    doc = _main_doc(docs, "4", (".xml",))
+    if not doc:
         return None, ""
-    xml = get(s, docs[0], limiter=LIMITER).text
+    xml = get(s, doc, limiter=LIMITER).text
     owner = re.search(r"<rptOwnerName>(.*?)</rptOwnerName>", xml, re.S)
     parts = []
     for tx in re.findall(r"<nonDerivativeTransaction>(.*?)</nonDerivativeTransaction>", xml, re.S):
@@ -135,7 +152,7 @@ def read_form4(s: requests.Session, index_url: str) -> tuple[str | None, str]:
             p = f" a ${float(price.group(1)):,.2f}" if price else ""
             parts.append(f"{verb} {float(shares.group(1)):,.0f} acciones{p}")
     who = html.unescape(owner.group(1).strip()) if owner else "Un insider"
-    return docs[0], f"{who}: " + ("; ".join(parts) if parts else "sin transacciones directas")
+    return doc, f"{who}: " + ("; ".join(parts) if parts else "sin transacciones directas")
 
 
 def chunks(text: str, size: int = 2000) -> list[str]:
@@ -148,12 +165,13 @@ def excerpt_for_item(text: str, item: str) -> str:
     m = re.search(rf"Item\s+{re.escape(item)}\.?\s*(.{{0,400}})", text, re.I | re.S)
     if not m:
         return ""
-    sent = re.split(r"(?<=[.!?])\s", m.group(1).strip())
-    # salta el título del item y toma la primera oración con contenido
-    for snt in sent[1:3] if len(sent) > 1 else sent:
-        if len(snt) > 30:
-            return snt[:180]
-    return ""
+    sent = [x for x in re.split(r"(?<=[.!?])\s", m.group(1).strip()) if x]
+    out = ""
+    for snt in sent[1:] if len(sent) > 1 else sent:  # salta el título del item
+        out = f"{out} {snt}".strip()
+        if len(out) >= 90:
+            break
+    return out[:220]
 
 
 def ai_line(text: str, ticker: str, form: str, items: str | None) -> str | None:

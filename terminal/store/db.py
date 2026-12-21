@@ -74,3 +74,17 @@ def _jsonable(v):
     if hasattr(v, "isoformat"):
         return v.isoformat()
     return v
+
+
+def bulk_insert(con, table: str, rows: list[tuple], mode: str = "OR IGNORE") -> None:
+    """Inserción masiva rápida (executemany en DuckDB va fila por fila)."""
+    if not rows:
+        return
+    import pandas as pd
+    cols = [r[0] for r in con.execute(f"DESCRIBE {table}").fetchall()]
+    df = pd.DataFrame(rows, columns=cols)
+    con.register("_bulk", df)
+    try:
+        con.execute(f"INSERT {mode} INTO {table} SELECT * FROM _bulk")
+    finally:
+        con.unregister("_bulk")

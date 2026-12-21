@@ -8,12 +8,11 @@ ET = ZoneInfo("America/New_York")
 
 
 def to_utc_from_et(value: str) -> datetime:
-    """EDGAR fecha la aceptación en hora del Este. Algunos endpoints añaden una 'Z'
-    aunque el reloj es ET; se interpreta como ET y se guarda en UTC sin tzinfo."""
-    value = value.strip()
-    if not value.endswith("Z") and ("+" in value[10:] or value[10:].count("-") > 0):
-        return datetime.fromisoformat(value).astimezone(timezone.utc).replace(tzinfo=None)  # trae su offset
-    dt = datetime.fromisoformat(value.replace("Z", "").split(".")[0])
+    """Normaliza una hora de EDGAR a UTC (sin tzinfo).
+    - Con 'Z' u offset (submissions, feed Atom): se respeta tal cual.
+      Verificado: acceptanceDateTime '...T21:30:40.000Z' = 'Accepted 16:30:40' (ET) en el índice.
+    - Sin zona (páginas índice de EDGAR): es hora del Este."""
+    dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=ET)
     return dt.astimezone(timezone.utc).replace(tzinfo=None)

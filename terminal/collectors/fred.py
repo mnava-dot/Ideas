@@ -55,7 +55,7 @@ def collect_series(s: requests.Session, sid: str, start: str) -> tuple[int, int]
                 for o in latest if o["date"] not in known or known[o["date"]] != _num(o["value"])]
         rows += [(sid, o["date"], _num(o["value"]), "first", o["realtime_start"], o["realtime_end"], "ALFRED", now)
                  for o in first]
-        con.executemany("INSERT OR IGNORE INTO observations VALUES (?,?,?,?,?,?,?,?)", rows)
+        db.bulk_insert(con, "observations", rows)
         added = con.execute("SELECT count(*) FROM observations").fetchone()[0] - before
     return added, rel.get("id")
 

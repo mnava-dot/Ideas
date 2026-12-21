@@ -142,7 +142,7 @@ def run(symbols: list[str] | None = None, years: int = 3) -> None:
         sys.exit("Falta ALPACA_KEY_ID/ALPACA_SECRET_KEY (o MASSIVE_API_KEY) en .env.")
     with db.write() as con:
         before = con.execute("SELECT count(*) FROM bars").fetchone()[0]
-        con.executemany("INSERT OR REPLACE INTO bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", bars)
-        con.executemany("INSERT OR IGNORE INTO corporate_actions VALUES (?,?,?,?,?,?,?)", actions)
+        db.bulk_insert(con, "bars", bars, "OR REPLACE")
+        db.bulk_insert(con, "corporate_actions", actions)
         after = con.execute("SELECT count(*) FROM bars").fetchone()[0]
     print(f"  barras: {len(bars)} recibidas, {after - before} nuevas · acciones corporativas: {len(actions)}")

@@ -85,8 +85,7 @@ def store_facts(rows: list[tuple]) -> int:
         return 0
     with db.write() as con:
         before = con.execute("SELECT count(*) FROM facts").fetchone()[0]
-        con.executemany(
-            "INSERT OR IGNORE INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        db.bulk_insert(con, "facts", rows)
         return con.execute("SELECT count(*) FROM facts").fetchone()[0] - before
 
 
@@ -115,7 +114,7 @@ def store_filings(rows: list[tuple]) -> None:
     if not rows:
         return
     with db.write() as con:
-        con.executemany("INSERT OR IGNORE INTO filings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        db.bulk_insert(con, "filings", rows)
 
 
 def recompute_metrics(tickers: list[str] | None = None) -> int:

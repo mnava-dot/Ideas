@@ -118,20 +118,52 @@ def massive_actions(symbol: str, dividends: bool = False) -> list[tuple]:
     return out
 
 
+def _parse_snapshot(sym: str, snap: dict) -> dict:
+    """Un snapshot de Alpaca -> precio, cambio contra el cierre anterior y barra del día.
+    Si la barra del día es de la misma sesión que el último trade, el cierre anterior es
+    prevDailyBar; así el cambio no se rompe antes de la apertura ni el fin de semana."""
+    trade = snap.get("latestTrade") or {}
+    day, prevd = snap.get("dailyBar") or {}, snap.get("prevDailyBar") or {}
+    t = trade.get("t")
+    price = trade.get("p") or day.get("c")
+    tdate = _session_date(datetime.fromisoformat(t.replace("Z", "+00:00"))) if t else None
+    ddate = _session_date(datetime.fromisoformat(day["t"].replace("Z", "+00:00"))) if day.get("t") else None
+    prev = prevd.get("c") if (ddate and tdate and ddate == tdate) else day.get("c") or prevd.get("c")
+    return {"symbol": sym, "price": price, "time_utc": t, "session": str(tdate) if tdate else None,
+            "prev_close": prev, "change": (price / prev - 1) if price and prev else None,
+            "change_abs": (price - prev) if price and prev else None,
+            "open": day.get("o"), "high": day.get("h"), "low": day.get("l"), "volume": day.get("v"),
+            "feed": config.ALPACA_FEED, "source": f"Alpaca ({config.ALPACA_FEED.upper()}) en vivo"}
+
+
 def snapshot(symbols: list[str]) -> dict:
-    """Último precio en vivo (no se guarda). Usado por la pantalla."""
+    """Último trade en vivo (no se guarda). Usado por la pantalla."""
     if not (config.ALPACA_KEY_ID and symbols):
         return {}
     r = get(_alpaca_session(), f"{ALPACA}/v2/stocks/snapshots", limiter=LIMITER,
             params={"symbols": ",".join(symbols), "feed": config.ALPACA_FEED}, retries=1, timeout=10)
     if not r.ok:
         return {}
-    out = {}
-    for sym, snap in r.json().items():
-        trade, prev = snap.get("latestTrade") or {}, snap.get("prevDailyBar") or {}
-        out[sym] = {"price": trade.get("p"), "time_utc": trade.get("t"), "prev_close": prev.get("c"),
-                    "feed": config.ALPACA_FEED, "source": "Alpaca snapshot"}
-    return out
+    return {sym: _parse_snapshot(sym, snap) for sym, snap in r.json().items() if snap}
+
+
+def intraday(symbol: str, session: str | None = None, minutes: int = 5) -> list[dict]:
+    """Barras de N minutos de la última sesión (pre-market incluido en IEX), para la vista 1D."""
+    if not config.ALPACA_KEY_ID:
+        return []
+    if not session:
+        snap = snapshot([symbol]).get(symbol) or {}
+        session = snap.get("session") or str(datetime.now(ET).date())
+    d = date.fromisoformat(session)
+    start = datetime(d.year, d.month, d.day, 4, 0, tzinfo=ET).astimezone(timezone.utc)
+    end = datetime(d.year, d.month, d.day, 20, 0, tzinfo=ET).astimezone(timezone.utc)
+    r = get(_alpaca_session(), f"{ALPACA}/v2/stocks/bars", limiter=LIMITER, retries=1, timeout=10,
+            params={"symbols": symbol, "timeframe": f"{minutes}Min", "start": start.isoformat().replace("+00:00", "Z"),
+                    "end": end.isoformat().replace("+00:00", "Z"), "feed": config.ALPACA_FEED,
+                    "adjustment": "raw", "limit": 10000})
+    if not r.ok:
+        return []
+    return [{"t": b["t"], "v": b["c"], "vol": b["v"]} for b in (r.json().get("bars") or {}).get(symbol, [])]
 
 
 def run(symbols: list[str] | None = None, years: int = 3) -> None:

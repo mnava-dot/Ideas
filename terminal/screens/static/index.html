@@ -70,6 +70,10 @@ aside.rail{border-left:1px solid var(--line);padding:18px;display:flex;flex-dire
 .big{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:10px 0 4px}
 .big .v.price{font-size:44px;font-weight:700;letter-spacing:-.03em}
 .big.sub{margin-top:16px}.big.sub .v{font-size:22px}
+.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px;animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--up) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.flash-up{animation:fu 1s}.flash-down{animation:fd 1s}
+@keyframes fu{0%{color:var(--up)}100%{color:inherit}}@keyframes fd{0%{color:var(--down)}100%{color:inherit}}
 .rchg{font-size:14px;font-weight:600;margin:4px 0 -4px;min-height:20px}
 .big .v{font-size:32px;font-weight:700;letter-spacing:-.02em}
 .big .l{font-size:14px;color:var(--ink2)}
@@ -200,7 +204,7 @@ let D, sel, view = "cartera", pillMode = 0, metric = "price", range = "6M", show
 
 // ---------- cálculos ----------
 const H = () => D.holdings;
-const M = (h, k) => h.metrics[k]?.value ?? null;
+const M = (h, k) => h.metrics?.[k]?.value ?? null;
 const hasP = h => !!(h.prices && h.prices.length > 1);
 const dayChg = h => h.quote?.change ?? null;
 const px = v => v == null ? "—" : `$${fmt(v, 2)}`;
@@ -259,26 +263,33 @@ let chartState;
 function drawChart() {
   const svg = $("#chart svg"), box = $("#chart"); if (!svg) return;
   const gran = range === "A" ? "A" : "Q", s0 = series(sel, metric, metric === "price" ? "P" : gran);
-  const s = metric === "price" ? s0.slice(-({"1M": 22, "3M": 64, "6M": 128, "1A": 252, "2A": 9999}[range] || 252)) : s0.slice(gran === "A" ? -8 : -(+range));
+  const intra = metric === "price" && range === "1D";
+  if (intra && !INTRA[sel.ticker]) { svg.innerHTML = `<text x="0" y="40" fill="var(--ink2)" font-size="15">Cargando el día…</text>`; loadIntra(sel.ticker); return; }
+  const s = intra ? INTRA[sel.ticker].map(b => ({d: b.t, v: b.v})) : metric === "price" ? s0.slice(-({"1M": 22, "3M": 64, "6M": 128, "1A": 252, "2A": 9999}[range] || 252)) : s0.slice(gran === "A" ? -8 : -(+range));
   const W = box.clientWidth, Hh = box.clientHeight, m = {l: 4, r: 70, t: 16, b: 28};
   if (s.length < 2) { svg.innerHTML = `<text x="0" y="40" fill="var(--ink2)" font-size="15">No está en mis datos para esta vista.</text>`; chartState = null; return; }
-  const ratio = s[0].ratio, vs = s.map(x => x.v), lo0 = Math.min(...vs), hi0 = Math.max(...vs), pad = (hi0 - lo0) * .12 || Math.abs(hi0) * .1 || 1;
+  const base = intra ? sel.quote?.prev : null;
+  const ratio = s[0].ratio, vs = s.map(x => x.v), lo0 = Math.min(...vs, base ?? Infinity), hi0 = Math.max(...vs, base ?? -Infinity), pad = (hi0 - lo0) * .12 || Math.abs(hi0) * .1 || 1;
   const lo = lo0 - pad, hi = hi0 + pad, n = s.length;
   const X = i => m.l + i / (n - 1) * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo) * (Hh - m.t - m.b);
-  const up = vs.at(-1) >= vs[0], col = `var(--${up ? "up" : "down"})`;
+  const up = vs.at(-1) >= (base ?? vs[0]), col = `var(--${up ? "up" : "down"})`;
   const lab = v => ratio ? pct(v, false) : metric === "price" ? `$${fmt(v, 2)}` : money(v, sel.currency);
   let g = `<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${up ? "var(--up)" : "var(--down)"}" stop-opacity=".32"/><stop offset="1" stop-color="${up ? "var(--up)" : "var(--down)"}" stop-opacity="0"/></linearGradient></defs>`;
   for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4;
     g += `<line x1="${m.l}" x2="${W - m.r + 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="${k ? "2 4" : ""}"/><text x="${W - m.r + 14}" y="${Y(v) + 4}" font-size="12" fill="var(--ink2)">${esc(lab(v))}</text>`; }
   if (lo < 0 && hi > 0) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ink3)"/>`;
   const step = Math.ceil(n / Math.max(2, Math.floor((W - m.r) / 90)));
-  s.forEach((x, i) => { if (i % step === 0 || i === n - 1 && (n - 1) % step > step / 2) g += `<text x="${X(i)}" y="${Hh - 6}" font-size="12" fill="var(--ink2)" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(metric === "price" ? dlong(x.d).slice(0, -5) : gran === "A" ? "FY" + x.d.slice(2, 4) : dlab(x.d))}</text>`; });
+  s.forEach((x, i) => { if (i % step === 0 || i === n - 1 && (n - 1) % step > step * 0.8) g += `<text x="${X(i)}" y="${Hh - 6}" font-size="12" fill="var(--ink2)" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(intra ? etClock(x.d) : metric === "price" ? dlong(x.d).slice(0, -5) : gran === "A" ? "FY" + x.d.slice(2, 4) : dlab(x.d))}</text>`; });
   const line = s.map((x, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(x.v).toFixed(1)}`).join("");
   g += `<path d="${line}L${X(n - 1)},${Hh - m.b}L${X(0)},${Hh - m.b}Z" fill="url(#fill)"/>`;
   g += `<path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
   if (metric !== "price") s.forEach((x, i) => g += `<circle cx="${X(i)}" cy="${Y(x.v)}" r="2.6" fill="${col}"/>`);
   const marks = {};
-  if (metric === "price") {
+  if (base != null) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(base)}" y2="${Y(base)}" stroke="var(--ink2)" stroke-dasharray="1 4" stroke-width="1.5"/><text x="${m.l + 4}" y="${Y(base) - 6}" font-size="11.5" fill="var(--ink2)">Cierre anterior ${esc(px(base))}</text>`;
+  if (intra) {
+    const ch = vs.at(-1) / base - 1;
+    $("#rchg").innerHTML = base ? `<span class="${ch >= 0 ? "up" : "down"}">${pct(ch, true, 2)}</span> <span class="muted">hoy · barras de 5 min, ${esc(LIVE.feed.toUpperCase())}</span>` : "";
+  } else if (metric === "price") {
     for (const f of sel.filings) {
       if (!(/^(10-[KQ]|20-F)/.test(f.form) || (f.items || "").includes("2.02"))) continue;
       const i = s.findIndex(x => x.d >= f.filing_date); if (i < 0) continue;
@@ -294,11 +305,11 @@ function drawChart() {
   chartState = {s, X, Y, gran, lab};
   const tip = $("#chart .tip");
   const show = i => {
-    const x = s[i], c = yoy(s, i, gran);
+    const x = s[i], c = intra ? (base ? x.v / base - 1 : null) : yoy(s, i, gran);
     $("#xh").setAttribute("x1", X(i)); $("#xh").setAttribute("x2", X(i)); $("#xh").setAttribute("opacity", 1);
     $("#dot").setAttribute("cx", X(i)); $("#dot").setAttribute("cy", Y(x.v)); $("#dot").setAttribute("opacity", 1);
-    tip.innerHTML = `<b>${esc(lab(x.v))}</b> <span class="${c == null ? "" : c >= 0 ? "up" : "down"}">${c == null ? "" : (x.ratio ? (c >= 0 ? "+" : "−") + fmt(Math.abs(c) * 100) + " pp" : pct(c)) + (metric === "price" ? " vs. hace 1 año" : " a/a")}</span><br>
-      ${marks[i] ? `<span style="color:var(--blue)">● ${esc(marks[i].map(f => f.form === "8-K" ? "Resultados (8-K)" : f.form).join(", "))} ese día</span><br>` : ""}<span class="muted">${metric === "price" ? dlong(x.d) : (gran === "A" ? "Año fiscal al " : "Trimestre al ") + dlong(x.d)}</span>${x.src ? `<br><span class="src">${esc(srcTxt(x.src))}</span>` : ""}${x.method && x.method !== "reportado (3 meses)" ? `<br><span class="src">${esc(x.method)}</span>` : ""}`;
+    tip.innerHTML = `<b>${esc(lab(x.v))}</b> <span class="${c == null ? "" : c >= 0 ? "up" : "down"}">${c == null ? "" : (x.ratio ? (c >= 0 ? "+" : "−") + fmt(Math.abs(c) * 100) + " pp" : pct(c)) + (intra ? " vs. cierre anterior" : metric === "price" ? " vs. hace 1 año" : " a/a")}</span><br>
+      ${marks[i] ? `<span style="color:var(--blue)">● ${esc(marks[i].map(f => f.form === "8-K" ? "Resultados (8-K)" : f.form).join(", "))} ese día</span><br>` : ""}<span class="muted">${intra ? etClock(x.d) + " ET" : metric === "price" ? dlong(x.d) : (gran === "A" ? "Año fiscal al " : "Trimestre al ") + dlong(x.d)}</span>${x.src ? `<br><span class="src">${esc(srcTxt(x.src))}</span>` : ""}${x.method && x.method !== "reportado (3 meses)" ? `<br><span class="src">${esc(x.method)}</span>` : ""}`;
     tip.style.display = "block"; tip.style.left = Math.max(0, Math.min(X(i) - tip.offsetWidth / 2, W - tip.offsetWidth)) + "px";
   };
   const move = e => { const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width; let i = Math.round((px - m.l) / (W - m.l - m.r) * (n - 1)); show(Math.max(0, Math.min(n - 1, i))); };
@@ -306,6 +317,53 @@ function drawChart() {
   hit.onpointerleave = () => { tip.style.display = "none"; $("#xh").setAttribute("opacity", 0); $("#dot").setAttribute("opacity", 0); };
 }
 const ro = new ResizeObserver(() => drawChart());
+
+// ---------- tiempo real (Alpaca, solo cuando la terminal corre en tu computadora) ----------
+let LIVE = {on: false, feed: "iex"}; const INTRA = {}, INTRA_AT = {};
+const etClock = iso => new Date(iso).toLocaleTimeString("es-MX", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"});
+function quoteHTML(h) { const Q = h.quote, dd = Q.prev != null ? Q.price - Q.prev : null;
+  return `<span class="v num price ${h._flash ? "flash-" + h._flash : ""}">${esc(px(Q.price))}</span>${dd == null ? "" : `<span class="chg ${dd >= 0 ? "up" : "down"}">${dd >= 0 ? "+" : "−"}${fmt(Math.abs(dd), 2)} (${pct(Q.change, true, 2)})</span>`}<span class="l">${Q.live ? "hoy" : "último cierre"}</span>`; }
+function quoteSrc(h) { const Q = h.quote;
+  return Q.live ? `<span class="livedot"></span>En vivo · último trade ${esc(et(Q.live.time_utc))} · Alpaca ${esc(LIVE.feed.toUpperCase())} (se actualiza cada 5 s)`
+    : `Cierre del ${esc(dlong(Q.date))} · ${esc(Q.source.split(" · ")[0])}, precio de fin de día en USD`; }
+function applyLive(r) {
+  if (!r || !r.enabled || !r.quotes || !Object.keys(r.quotes).length) return false;
+  LIVE.on = true; LIVE.feed = r.feed || "iex";
+  for (const h of [...H(), ...D.indices]) {
+    const q = r.quotes[h.ticker]; if (!q || q.price == null) continue;
+    const Q = h.quote ||= {}, old = Q.live ? Q.price : null;
+    Object.assign(Q, {price: q.price, prev: q.prev_close, change: q.change, date: q.session, live: q, source: q.source});
+    Q.hi52 = Math.max(Q.hi52 ?? q.price, q.price); Q.lo52 = Math.min(Q.lo52 ?? q.price, q.price);
+    if (Q.shares) { Q.mcap = q.price * Q.shares; const eps = M(h, "eps_diluted_ttm"), rev = M(h, "revenue_ttm");
+      Q.pe = eps > 0 ? q.price / eps : null; Q.ps = rev ? Q.mcap / rev : null; }
+    h._flash = old != null && old !== q.price ? (q.price > old ? "up" : "down") : null;
+    const bars = INTRA[h.ticker]; if (bars?.length && q.time_utc > bars.at(-1).t) bars.push({t: q.time_utc, v: q.price});
+  }
+  return true;
+}
+async function loadIntra(t) {
+  INTRA_AT[t] = Date.now();
+  try { const r = await fetch(`/api/intraday/${t}`).then(r => r.json()); INTRA[t] = r.bars || []; } catch { INTRA[t] = []; }
+  if (sel.ticker === t) drawChart();
+}
+async function poll() {
+  try {
+    const r = await fetch("/api/live").then(r => r.json());
+    const first = !LIVE.on;
+    if (applyLive(r)) {
+      renderList(); renderRail();
+      if (view === "tabla") renderTable();
+      else if (view === "cartera") {
+        if (first) { range = "1D"; renderDetail(); }
+        else { if ($("#qbig")) { $("#qbig").innerHTML = quoteHTML(sel); $("#qsrc").innerHTML = quoteSrc(sel); }
+          if (range === "1D" && Date.now() - (INTRA_AT[sel.ticker] || 0) > 60000) loadIntra(sel.ticker); else drawChart(); }
+      }
+    }
+  } catch {}
+  const now = new Date(new Date().toLocaleString("en-US", {timeZone: "America/New_York"}));
+  const open = now.getDay() % 6 !== 0 && now.getHours() >= 4 && now.getHours() < 20;
+  if (LIVE.on) setTimeout(poll, open ? 5000 : 60000);
+}
 
 // ---------- vistas ----------
 function stat(label, v, src) { return `<div class="stat"><span>${label}</span><b>${esc(v)}</b><i>${esc(src || "")}</i></div>`; }
@@ -317,16 +375,15 @@ function renderDetail() {
   const metrics = [["price", "Precio", hasP(h)], ["revenue", "Ingresos", true], ["net_income", "Utilidad neta", true], ["gm", "Margen bruto", !!(h.quarterly.gross_profit || h.annual.gross_profit)], ["om", "Margen operativo", !!(h.quarterly.operating_income || h.annual.operating_income)]];
   if (!metrics.find(x => x[0] === metric && x[2])) metric = "revenue";
   const Q = h.quote, dd = Q && Q.prev != null ? Q.price - Q.prev : null;
-  const ranges = metric === "price" ? [["1M", "1M"], ["3M", "3M"], ["6M", "6M"], ["1A", "1A"], ["2A", "2A"]] : [["8", "8T", qOK], ["12", "12T", qOK], ["A", "Anual", aOK]];
-  if (metric === "price" && !["1M", "3M", "6M", "1A", "2A"].includes(range)) range = "6M";
+  const ranges = metric === "price" ? [["1D", "1D", LIVE.on], ["1M", "1M"], ["3M", "3M"], ["6M", "6M"], ["1A", "1A"], ["2A", "2A"]] : [["8", "8T", qOK], ["12", "12T", qOK], ["A", "Anual", aOK]];
+  if (metric === "price" && !["1D", "1M", "3M", "6M", "1A", "2A"].includes(range) || (range === "1D" && !LIVE.on)) range = LIVE.on ? "1D" : "6M";
   if (metric !== "price" && !["8", "12", "A"].includes(range)) range = qOK ? "12" : "A";
   const stale = rv && (Date.now() - Date.parse(rv.period_end)) / 864e5 > 200;
   const dm = h.filings.filter(f => chip === "todos" || (chip === "imp" ? f.form !== "4" : (chip === "8k" ? /^8-K/.test(f.form) : chip === "rep" ? /^(10-[KQ]|20-F|6-K)/.test(f.form) : f.form === "4")));
   const ni = M(h, "net_income_ttm");
   $("#view").innerHTML = `
     <div class="dhead"><h1>${esc(h.ticker)}</h1><div class="nm">${esc(nice(h.name))}</div></div>
-    ${Q ? `<div class="big"><span class="v num price">${esc(px(Q.price))}</span><span class="chg ${dd >= 0 ? "up" : "down"}">${dd >= 0 ? "+" : "−"}${fmt(Math.abs(dd), 2)} (${pct(Q.change, true, 2)})</span><span class="l">último cierre</span></div>
-    <div class="src">Cierre del ${esc(dlong(Q.date))} · ${esc(Q.source.split(" · ")[0])}, precio de fin de día en USD</div>` : ""}
+    ${Q ? `<div class="big" id="qbig">${quoteHTML(h)}</div><div class="src" id="qsrc">${quoteSrc(h)}</div>` : ""}
     <div class="big sub"><span class="v num">${esc(money(rv?.value, h.currency))}</span><span class="l">ingresos últimos 12 meses</span>
       ${g != null ? `<span class="chg ${g >= 0 ? "up" : "down"}">${g >= 0 ? "▲" : "▼"} ${pct(g)} vs. año anterior</span>` : ""}</div>
     <div class="src">${rv ? esc(`Periodo al ${dlong(String(rv.period_end))} · ${rv.form}, presentado ${dlong(String(rv.filed))} · accn ${rv.accn} · SEC EDGAR`) : "No está en mis datos"}${stale ? ` · <span style="color:var(--amber)">la SEC aún no publica cifras más recientes</span>` : ""}</div>
@@ -480,10 +537,11 @@ addEventListener("hashchange", () => { const h = location.hash.slice(1); if ((h 
   D = window.__DATA__ || await fetch("/api/snapshot").then(r => r.json());
   const [y, mo, d] = D.generated_et.slice(0, 10).split("-");
   $("#today").textContent = `${+d} de ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][+mo - 1]}`;
-  $("#stamp").innerHTML = `Fundamentales: SEC EDGAR · Precios: Massive (fin de día) · actualizado ${esc(D.generated_et)} ET${D.demo ? " · <b>DEMO: datos ficticios</b>" : ""}<br>Minigráfica: último mes. Toca una píldora para cambiar lo que muestra.`;
+  $("#stamp").innerHTML = `Fundamentales: SEC EDGAR · Precios: ${window.__DATA__ ? "Massive (fin de día)" : "Massive (historia) + Alpaca (en vivo, si hay clave)"} · actualizado ${esc(D.generated_et)} ET${D.demo ? " · <b>DEMO: datos ficticios</b>" : ""}<br>Minigráfica: último mes. Toca una píldora para cambiar lo que muestra.`;
   sel = H()[0]; if (H().some(hasP)) pillMode = 0;
   renderList(); renderRail();
   const h = location.hash.slice(1); if (h) fromHash(); else go("cartera");
+  if (!window.__DATA__) poll();
 })();
 }
 </script>

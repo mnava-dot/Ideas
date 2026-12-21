@@ -74,3 +74,17 @@ def test_edgar_facts_rows():
          "form": "10-Q", "filed": "2026-05-01"}]}}}}}
     row = facts_rows(payload, "AAPL")[0]
     assert row[1] == "0000320193" and row[13] == "2026-05-01" and row[14] == "x-1"
+
+
+def test_live_change_uses_right_previous_close():
+    """Snapshot de Alpaca: después del cierre el cambio es contra el día anterior; en el
+    pre-market del lunes, contra el cierre del viernes."""
+    from collectors.prices import _parse_snapshot
+    day = {"t": "2026-12-18T05:00:00Z", "o": 850, "h": 860, "l": 800, "c": 806.37, "v": 1}
+    prev = {"t": "2026-12-17T05:00:00Z", "c": 859.81}
+    friday = _parse_snapshot("MU", {"latestTrade": {"t": "2026-12-18T21:59:58Z", "p": 806.37},
+                                    "dailyBar": day, "prevDailyBar": prev})
+    assert friday["prev_close"] == 859.81 and friday["session"] == "2026-12-18"
+    monday = _parse_snapshot("MU", {"latestTrade": {"t": "2026-12-21T12:30:00Z", "p": 812.0},
+                                    "dailyBar": day, "prevDailyBar": prev})
+    assert monday["prev_close"] == 806.37 and monday["session"] == "2026-12-21"

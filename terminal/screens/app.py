@@ -147,13 +147,31 @@ def ask(payload: dict = Body(...)):
     return {"answer": answer, "calls": calls}
 
 
+_LIVE: dict = {"at": 0.0, "data": {}}
+
+
 @app.get("/api/live")
 def live():
+    """Último trade de cada símbolo. Caché de 3 s: aunque haya varias pestañas abiertas,
+    no se pasa del límite del plan gratis (200 llamadas/min)."""
+    import time
     from collectors.prices import snapshot
+    if time.monotonic() - _LIVE["at"] > 3:
+        try:
+            _LIVE["data"] = snapshot((config.watchlist() + config.indices())[:30])  # plan Basic: 30 símbolos
+        except Exception:
+            _LIVE["data"] = {}
+        _LIVE["at"] = time.monotonic()
+    return {"enabled": bool(config.ALPACA_KEY_ID), "feed": config.ALPACA_FEED, "quotes": _LIVE["data"]}
+
+
+@app.get("/api/intraday/{ticker}")
+def intraday(ticker: str, minutes: int = 5):
+    from collectors.prices import intraday as _intraday
     try:
-        return snapshot(config.watchlist()[:30])  # plan Basic: 30 símbolos
+        return {"ticker": ticker.upper(), "bars": _intraday(ticker.upper(), minutes=minutes)}
     except Exception:
-        return {}
+        return {"ticker": ticker.upper(), "bars": []}
 
 
 @app.get("/api/status")

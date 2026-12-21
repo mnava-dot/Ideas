@@ -127,11 +127,10 @@ def recompute_metrics(tickers: list[str] | None = None) -> int:
             metrics = compute_metrics(facts)
             con.execute("DELETE FROM metrics WHERE ticker = ?", [t])
             for name, m in metrics.items():
-                src = m["sources"][0]
                 latest_src = max(m["sources"], key=lambda x: x["filed"])
                 con.execute("INSERT INTO metrics VALUES (?,?,?,?,?,?,?,?,?)",
-                            [t, name, m["value"], m["period_end"], latest_src["filed"], src["accn"],
-                             src["form"], json.dumps({"method": m["method"], "sources": m["sources"]}),
+                            [t, name, m["value"], m["period_end"], latest_src["filed"], latest_src["accn"],
+                             latest_src["form"], json.dumps({"method": m["method"], "sources": m["sources"]}),
                              db.utcnow()])
                 n += 1
         return n

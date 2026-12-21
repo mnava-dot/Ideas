@@ -167,16 +167,17 @@ function md(src) {
 // ---- Gráfica de línea con marcadores de filings y crosshair ----
 function lineChart(el, data) {
   const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
-  const W = el.clientWidth || 700, H = 260, m = {l: 52, r: 12, t: 12, b: 24};
+  const W = el.clientWidth || 700, H = 260, m = {l: data.kind === "revenue" ? 78 : 52, r: 12, t: 12, b: 24};
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (!data.bars?.length) { svg.innerHTML = `<text x="12" y="30" fill="var(--text-secondary)">No está en mis datos.</text>`; return; }
   const xs = data.bars.map(b => +new Date(b.d)), ys = data.bars.map(b => b.c);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .08 || 1;
+  const rev = data.kind === "revenue", fy = v => rev ? big(v) : num(v);
   const X = t => m.l + (t - x0) / (x1 - x0 || 1) * (W - m.l - m.r), Y = v => H - m.b - (v - (lo - pad)) / (hi - lo + 2 * pad) * (H - m.t - m.b);
   let g = "";
   for (let k = 0; k <= 4; k++) { const v = lo - pad + (hi - lo + 2 * pad) * k / 4;
     g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/>` +
-         `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${num(v)}</text>`; }
+         `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${fy(v)}</text>`; }
   for (let k = 0; k <= 4; k++) { const t = x0 + (x1 - x0) * k / 4;
     g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${new Date(t).toISOString().slice(0, 7)}</text>`; }
   const path = data.bars.map((b, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)},${Y(b.c).toFixed(1)}`).join("");
@@ -198,7 +199,7 @@ function lineChart(el, data) {
     xh.setAttribute("x1", X(xs[j])); xh.setAttribute("x2", X(xs[j])); xh.setAttribute("opacity", ".6");
     dot.setAttribute("cx", X(xs[j])); dot.setAttribute("cy", Y(b.c)); dot.setAttribute("opacity", "1");
     tip.style.display = "block";
-    tip.innerHTML = `<b>${data.ticker}</b> ${b.d}<br>Cierre $${num(b.c)}<br><span class="muted">${esc(data.source)}</span>` +
+    tip.innerHTML = `<b>${data.ticker}</b> ${b.d}<br>${rev ? esc(data.label) + " " + big(b.c) : "Cierre $" + num(b.c)}<br><span class="muted">${esc(b.src || data.source)}${b.method ? " · " + esc(b.method) : ""}</span>` +
       fl.map(f => `<br>■ ${esc(f.form)} ${esc(f.items.join("; "))}`).join("");
     const left = X(xs[j]) / W * r.width; tip.style.left = Math.min(left + 12, r.width - 290) + "px"; tip.style.top = "8px";
   };
@@ -213,7 +214,9 @@ async function showChart(t) {
   const d = await get(`/api/chart/${t}`);
   if (d.missing) { lineChart($("#chart"), {bars: []}); $("#chartnote").textContent = `${t}: no está en mis datos.`; return; }
   lineChart($("#chart"), d);
-  $("#chartnote").textContent = `${t} · ${d.bars.length} sesiones · ${d.source} · ■ = fecha de filing (${d.filings.length}) · clic en un ■ abre el filing`;
+  $("#chartnote").textContent = d.kind === "revenue"
+    ? `${t} · ${d.label}, últimos ${d.bars.length} trimestres · ${d.source} · sin precios en mis datos (falta clave de Alpaca/Massive) · ■ = 10-K/10-Q`
+    : `${t} · ${d.bars.length} sesiones · ${d.source} · ■ = fecha de filing (${d.filings.length}) · clic en un ■ abre el filing`;
 }
 
 async function loadWatch() {
@@ -223,7 +226,7 @@ async function loadWatch() {
   $("#watchtable").innerHTML = "<table><tr><th>Ticker</th><th class=n>Cierre</th><th class=n>Cambio</th><th>Fecha · fuente</th></tr>" +
     w.map(x => x.missing ? `<tr><td>${x.ticker}</td><td colspan=3 class=muted>no está en mis datos</td></tr>` :
       `<tr><td>${x.ticker}</td><td class=n>$${num(x.close)}</td><td class=n>${pct(x.pct)}</td><td class=muted>${x.date} · ${esc(x.source)}</td></tr>`).join("") + "</table>";
-  const first = w.find(x => !x.missing); if (first) showChart(current || first.ticker);
+  const first = w.find(x => !x.missing) || w[0]; if (first) showChart(current || first.ticker);
 }
 
 async function loadMarkets() {

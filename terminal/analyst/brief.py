@@ -46,13 +46,31 @@ def base_brief() -> str:
 
     # 1. movimientos
     mv = moves()
-    lines += ["## Movimientos de la noche", "", "| Ticker | Cierre | Cambio | Fuente |", "|---|---:|---:|---|"]
+    lines += ["## Movimientos de la noche", ""]
+    if any(not m.get("missing") for m in mv):
+        lines += ["| Ticker | Cierre | Cambio | Fuente |", "|---|---:|---:|---|"]
     for m in sorted([m for m in mv if not m.get("missing")], key=lambda m: -abs(m["pct"])):
         lines.append(f"| {m['ticker']} | ${m['close']:,.2f} | {_fmt_pct(m['pct'])} | "
                      f"{m['source']}, {m['prev_date']} → {m['date']} |")
     missing = [m["ticker"] for m in mv if m.get("missing")]
     if missing:
         lines.append(f"\nNo está en mis datos: {', '.join(missing)}.")
+
+    # fundamentales de la watchlist (SEC)
+    lines += ["", "## Fundamentales de tu watchlist", "",
+              "| Ticker | Ingresos 12m | Crecimiento | Margen bruto | Utilidad neta 12m | Último filing |",
+              "|---|---:|---:|---:|---:|---|"]
+    for t in config.watchlist():
+        r = core.screen(f"SELECT * FROM metrics WHERE ticker = '{t}'")["rows"]
+        if r == core.NOT_IN_DATA:
+            lines.append(f"| {t} | no está en mis datos | | | | |")
+            continue
+        m = {x["metric"]: x for x in r}
+        g = lambda k, f: f(m[k]["value"]) if k in m else "n/d"  # noqa: E731
+        src = max(r, key=lambda x: x["filed"] or "")
+        lines.append(f"| {t} | {g('revenue_ttm', lambda v: f'${v/1e9:,.1f} B')} | "
+                     f"{g('revenue_growth_yoy', lambda v: f'{v*100:+.1f}%')} | {g('gross_margin_ttm', lambda v: f'{v*100:.1f}%')} | "
+                     f"{g('net_income_ttm', lambda v: f'${v/1e9:,.1f} B')} | {src['form']}, filed {src['filed']}, periodo al {src['period_end']} |")
 
     # 2. filings desde el último cierre (16:00 ET del día hábil anterior)
     last_close = today - timedelta(days=3 if today.weekday() == 0 else 1)
@@ -86,7 +104,7 @@ def base_brief() -> str:
         lines.append(f"| {sid} | {m['latest']:,.2f} | {m['date']} | {fp} | {rv} | {m['next_release'] or ''} |")
 
     # 4. tres cosas
-    top = core.top_filings(since=str(last_close), limit=3)
+    top = core.top_filings(since=str(last_close), limit=3) or core.top_filings(since=str(today - timedelta(days=30)), limit=3)
     movers = sorted([m for m in mv if not m.get("missing") and m["ticker"] in config.watchlist()],
                     key=lambda m: -abs(m["pct"]))[:3]
     lines += ["", "## Las tres cosas que más valen tu tiempo", ""]

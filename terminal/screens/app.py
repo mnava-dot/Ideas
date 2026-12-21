@@ -59,7 +59,18 @@ def watchlist(days: int = 90):
 def chart(ticker: str, days: int = 365):
     p = _series(ticker, days)
     if not p:
-        return {"ticker": ticker.upper(), "missing": True}
+        # sin precios: ingresos trimestrales reales de la SEC, con sus filings
+        fin = core.get_financials(ticker, ["revenue"], n_quarters=12)
+        q = fin.get("concepts", {}).get("revenue", {}).get("quarters")
+        if not isinstance(q, list) or not q:
+            return {"ticker": ticker.upper(), "missing": True}
+        f = core.get_filings(ticker, ["10-K", "10-Q"], q[0]["period_end"], 200)["filings"]
+        f = [] if f == core.NOT_IN_DATA else f
+        return {"ticker": ticker.upper(), "kind": "revenue", "label": "Ingresos del trimestre",
+                "source": "SEC EDGAR (XBRL)", "bars": [{"d": x["period_end"], "c": x["value"],
+                "src": f"{x['sources'][0]['form']}, filed {x['sources'][0]['filed']}", "method": x["method"]} for x in q],
+                "filings": [{"d": x["filing_date"], "form": x["form"], "items": x["item_labels"], "url": x["url"],
+                             "accn": x["accn"]} for x in f]}
     f = core.get_filings(ticker, None, str(date.today() - timedelta(days=days)), 200)["filings"]
     f = [] if f == core.NOT_IN_DATA else [x for x in f if x["form"] in ("8-K", "10-K", "10-Q", "4", "8-K/A")]
     return {"ticker": ticker.upper(), "source": p["source"], "bars": [{"d": b["date"], "c": b["close"]} for b in p["bars"]],

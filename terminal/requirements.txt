@@ -1,0 +1,6 @@
+duckdb>=1.1
+requests>=2.31
+mcp>=1.2          # servidor MCP (funciona con mcp 1.x y 2.x)
+anthropic>=0.80   # solo para el analista / brief con IA (opcional)
+fastapi>=0.110
+uvicorn>=0.29

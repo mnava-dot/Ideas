@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal</title>
+<style>
+:root {
+  color-scheme: dark;
+  --surface-0: #0f1110; --surface-1: #161918; --surface-2: #1f2321; --border: #2c312e;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6fbf8e;
+  --series-1: #338ced; --marker: #efefef; --up: #0aac23; --down: #e5484d; --grid: #2a2e2c;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root:where(:not([data-theme="dark"])) {
+    color-scheme: light;
+    --surface-0: #f6f5f1; --surface-1: #ffffff; --surface-2: #f1f3f1; --border: #d9dcd8;
+    --text-primary: #191919; --text-secondary: #666666; --accent: #2d5a43;
+    --series-1: #257de0; --marker: #191919; --up: #008a17; --down: #c62a2f; --grid: #ececec;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-0: #f6f5f1; --surface-1: #ffffff; --surface-2: #f1f3f1; --border: #d9dcd8;
+  --text-primary: #191919; --text-secondary: #666666; --accent: #2d5a43;
+  --series-1: #257de0; --marker: #191919; --up: #008a17; --down: #c62a2f; --grid: #ececec;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+       font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+header h1 { font-size: 15px; letter-spacing: .12em; margin: 0; text-transform: uppercase; }
+header .meta { color: var(--text-secondary); font-size: 12px; margin-left: auto; }
+.demo { background: #f2a600; color: #191919; font-weight: 600; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+.key { font: 600 11px var(--mono); border: 1.5px solid var(--text-primary); border-radius: 4px; padding: 0 5px; }
+.key.go { color: var(--accent); border-color: var(--accent); }
+main { display: grid; gap: 12px; padding: 12px 16px 90px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 12px; min-width: 0; }
+section h2 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px;
+             font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+#brief { grid-column: span 6; max-height: 300px; overflow: auto; }
+#watch { grid-column: span 4; } #markets { grid-column: span 2; }
+#macro, #filings, #screener { grid-column: span 2; }
+@media (max-width: 1000px) { main { grid-template-columns: 1fr; } main > section { grid-column: auto !important; } }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; font-weight: 500; color: var(--text-secondary); font-size: 11px; border-bottom: 1px solid var(--border); padding: 3px 4px; }
+td { padding: 3px 4px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.up { color: var(--up); } .down { color: var(--down); }
+.muted { color: var(--text-secondary); font-size: 12px; }
+a { color: var(--series-1); }
+.tickers { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tickers button { font: 12px var(--mono); background: var(--surface-2); color: var(--text-primary);
+                  border: 1px solid var(--border); border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+.tickers button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.chart { position: relative; }
+.chart svg { width: 100%; height: 260px; display: block; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--border);
+       border-radius: 4px; padding: 6px 8px; font-size: 12px; display: none; max-width: 280px; z-index: 2; }
+.scroll { max-height: 330px; overflow: auto; }
+textarea { width: 100%; height: 90px; font: 12px var(--mono); background: var(--surface-2); color: var(--text-primary);
+           border: 1px solid var(--border); border-radius: 4px; padding: 6px; }
+button.act { background: var(--accent); color: var(--surface-1); border: 0; border-radius: 4px; padding: 5px 10px; cursor: pointer; font-weight: 600; }
+select { width: 100%; margin-bottom: 6px; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px; }
+.md h1 { font-size: 18px; margin: 0 0 4px; } .md h2 { font-size: 13px; color: var(--accent); margin: 14px 0 4px; letter-spacing: .06em; }
+.md table { width: auto; min-width: 50%; }
+#askbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px; background: var(--surface-1); border-top: 1px solid var(--border); }
+#askbar form { display: flex; gap: 8px; align-items: center; }
+#askbar input { flex: 1; font: 14px var(--mono); padding: 9px 10px; background: var(--surface-2); color: var(--text-primary);
+                border: 1.5px solid var(--accent); border-radius: 4px; }
+#answer { position: fixed; right: 16px; bottom: 70px; width: min(640px, calc(100% - 32px)); max-height: 60vh; overflow: auto;
+          background: var(--surface-1); border: 1px solid var(--accent); border-radius: 6px; padding: 12px 14px; display: none;
+          box-shadow: 0 8px 30px rgba(0,0,0,.35); z-index: 5; }
+#answer .close { float: right; cursor: pointer; background: none; border: 0; color: var(--text-secondary); font-size: 18px; }
+pre { white-space: pre-wrap; font: 12px var(--mono); background: var(--surface-2); padding: 6px; border-radius: 4px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Terminal</h1>
+  <span class="key">GP</span><span class="key">WEI</span><span class="key">ECO</span><span class="key">CN</span><span class="key">TOP</span><span class="key">EQS</span><span class="key go">&lt;GO&gt;</span>
+  <span id="demo"></span>
+  <span class="meta" id="clock"></span>
+  <button id="theme" style="background:none;border:1px solid var(--border);border-radius:4px;color:var(--text-secondary);cursor:pointer" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema">◐</button>
+</header>
+<main>
+  <section id="brief"><h2>Brief matutino <span class="muted" id="briefpath"></span></h2><div class="md" id="briefbody">Cargando…</div></section>
+
+  <section id="watch">
+    <h2>Watchlist <span class="key">GP</span></h2>
+    <div class="tickers" id="tickers" role="toolbar" aria-label="Elegir ticker"></div>
+    <div class="chart" id="chart"><svg role="img" aria-label="Gráfica de precio"></svg><div class="tip"></div></div>
+    <div class="muted" id="chartnote"></div>
+    <details><summary class="muted">Ver como tabla</summary><div class="scroll" id="watchtable"></div></details>
+  </section>
+
+  <section id="markets"><h2>Mercados y tasas <span class="key">WEI</span></h2><div id="marketsbody"></div></section>
+  <section id="macro"><h2>Macro <span class="key">ECO</span></h2><div class="scroll" id="macrobody"></div></section>
+  <section id="filings"><h2>Filings <span class="key">CN</span><span class="key">TOP</span></h2><div class="scroll" id="filingsbody"></div></section>
+  <section id="screener">
+    <h2>Screener <span class="key">EQS</span></h2>
+    <select id="preset" aria-label="Screens guardados">
+      <option value="">— screens guardados —</option>
+      <option>SELECT ticker, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
+FROM screen_universe
+WHERE net_income_ttm > 0 AND revenue_growth_yoy > 0.20 AND debt_to_equity < 1
+ORDER BY revenue_growth_yoy DESC</option>
+      <option>SELECT ticker, round(gross_margin_ttm*100,1) AS margen_bruto_pct, round(operating_margin_ttm*100,1) AS margen_op_pct
+FROM screen_universe ORDER BY gross_margin_ttm DESC NULLS LAST</option>
+    </select>
+    <textarea id="sql" aria-label="SQL">SELECT ticker, round(revenue_growth_yoy*100,1) AS crec_pct, round(net_income_ttm/1e9,2) AS util_mmd, round(debt_to_equity,2) AS d_e
+FROM screen_universe
+WHERE net_income_ttm > 0 AND revenue_growth_yoy > 0.20 AND debt_to_equity < 1
+ORDER BY revenue_growth_yoy DESC</textarea>
+    <button class="act" id="run">Correr</button>
+    <div class="scroll" id="screenout"></div>
+  </section>
+</main>
+
+<div id="answer" role="dialog" aria-live="polite"><button class="close" aria-label="Cerrar">×</button><div id="answerbody"></div></div>
+<div id="askbar">
+  <form id="ask">
+    <label for="q" class="sr">Pregunta</label>
+    <input id="q" autocomplete="off" placeholder="Pregunta lo que sea de tus datos · o comandos: AAPL GP · AAPL FA · ECO · TOP · EQS">
+    <span class="key go">&lt;GO&gt;</span>
+  </form>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = (x, d = 2) => x == null ? "—" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = x => x == null ? "—" : `<span class="${x >= 0 ? "up" : "down"}">${x >= 0 ? "▲ +" : "▼ −"}${num(Math.abs(x))}%</span>`;
+const big = x => x == null ? "—" : Math.abs(x) >= 1e9 ? `$${num(x / 1e9)} B` : Math.abs(x) >= 1e6 ? `$${num(x / 1e6)} M` : num(x);
+const et = iso => iso ? new Date(iso.endsWith("Z") ? iso : iso + "Z").toLocaleString("es-MX", {timeZone: "America/New_York", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) + " ET" : "";
+const get = u => fetch(u).then(r => r.json());
+const post = (u, b) => fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)}).then(r => r.json());
+
+// Markdown mínimo (títulos, tablas, listas, negritas, enlaces, código)
+function md(src) {
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/_(.+?)_/g, "<i>$1</i>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const lines = src.split("\n"); let out = "", i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (l.startsWith("```")) { let code = []; i++; while (i < lines.length && !lines[i].startsWith("```")) code.push(lines[i++]); out += `<pre>${esc(code.join("\n"))}</pre>`; i++; continue; }
+    if (/^#{1,3} /.test(l)) { const n = l.match(/^#+/)[0].length; out += `<h${n}>${inline(l.slice(n + 1))}</h${n}>`; }
+    else if (l.startsWith("|")) {
+      const rows = []; while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]);
+      const cells = r => r.slice(1, -1).split("|").map(c => c.trim());
+      out += "<table><tr>" + cells(rows[0]).map(c => `<th>${inline(c)}</th>`).join("") + "</tr>" +
+        rows.slice(2).map(r => "<tr>" + cells(r).map(c => `<td>${inline(c)}</td>`).join("") + "</tr>").join("") + "</table>";
+      continue;
+    } else if (/^(\d+\.|-) /.test(l)) {
+      const ordered = /^\d/.test(l), items = [];
+      while (i < lines.length && /^(\d+\.|-) /.test(lines[i])) items.push(lines[i++].replace(/^(\d+\.|-) /, ""));
+      out += `<${ordered ? "ol" : "ul"}>` + items.map(x => `<li>${inline(x)}</li>`).join("") + `</${ordered ? "ol" : "ul"}>`;
+      continue;
+    } else if (l.trim()) out += `<p>${inline(l)}</p>`;
+    i++;
+  }
+  return out;
+}
+
+// ---- Gráfica de línea con marcadores de filings y crosshair ----
+function lineChart(el, data) {
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+  const W = el.clientWidth || 700, H = 260, m = {l: 52, r: 12, t: 12, b: 24};
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (!data.bars?.length) { svg.innerHTML = `<text x="12" y="30" fill="var(--text-secondary)">No está en mis datos.</text>`; return; }
+  const xs = data.bars.map(b => +new Date(b.d)), ys = data.bars.map(b => b.c);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .08 || 1;
+  const X = t => m.l + (t - x0) / (x1 - x0 || 1) * (W - m.l - m.r), Y = v => H - m.b - (v - (lo - pad)) / (hi - lo + 2 * pad) * (H - m.t - m.b);
+  let g = "";
+  for (let k = 0; k <= 4; k++) { const v = lo - pad + (hi - lo + 2 * pad) * k / 4;
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/>` +
+         `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${num(v)}</text>`; }
+  for (let k = 0; k <= 4; k++) { const t = x0 + (x1 - x0) * k / 4;
+    g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${new Date(t).toISOString().slice(0, 7)}</text>`; }
+  const path = data.bars.map((b, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)},${Y(b.c).toFixed(1)}`).join("");
+  g += `<path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>`;
+  // marcadores de filings: cuadrito oscuro sobre la línea + guía punteada (figura 7)
+  const near = d => { const t = +new Date(d); let j = 0; for (let i = 0; i < xs.length; i++) if (Math.abs(xs[i] - t) < Math.abs(xs[j] - t)) j = i; return j; };
+  data.filings.forEach(f => { const j = near(f.d); const cx = X(xs[j]), cy = Y(ys[j]);
+    g += `<line x1="${cx}" x2="${cx}" y1="${cy}" y2="${H - m.b}" stroke="var(--marker)" stroke-dasharray="2 3" opacity=".5"/>` +
+         `<rect x="${cx - 4.5}" y="${cy - 13}" width="9" height="9" fill="var(--marker)" stroke="var(--surface-1)" stroke-width="2"/>`; });
+  g += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-secondary)" opacity="0"/><circle class="dot" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" opacity="0"/>`;
+  g += `<rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/>`;
+  svg.innerHTML = g;
+  let hovered = [];
+  const xh = svg.querySelector(".xh"), dot = svg.querySelector(".dot");
+  svg.querySelector(".hit").onmousemove = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    let j = 0; for (let i = 0; i < xs.length; i++) if (Math.abs(X(xs[i]) - px) < Math.abs(X(xs[j]) - px)) j = i;
+    const b = data.bars[j], fl = data.filings.filter(f => near(f.d) === j); hovered = fl;
+    xh.setAttribute("x1", X(xs[j])); xh.setAttribute("x2", X(xs[j])); xh.setAttribute("opacity", ".6");
+    dot.setAttribute("cx", X(xs[j])); dot.setAttribute("cy", Y(b.c)); dot.setAttribute("opacity", "1");
+    tip.style.display = "block";
+    tip.innerHTML = `<b>${data.ticker}</b> ${b.d}<br>Cierre $${num(b.c)}<br><span class="muted">${esc(data.source)}</span>` +
+      fl.map(f => `<br>■ ${esc(f.form)} ${esc(f.items.join("; "))}`).join("");
+    const left = X(xs[j]) / W * r.width; tip.style.left = Math.min(left + 12, r.width - 290) + "px"; tip.style.top = "8px";
+  };
+  svg.querySelector(".hit").onmouseleave = () => { tip.style.display = "none"; xh.setAttribute("opacity", "0"); dot.setAttribute("opacity", "0"); };
+  svg.querySelector(".hit").onclick = () => { if (hovered.length) window.open(hovered[0].url, "_blank", "noopener"); };
+}
+
+let current = null;
+async function showChart(t) {
+  current = t;
+  document.querySelectorAll("#tickers button").forEach(b => b.setAttribute("aria-pressed", b.textContent === t));
+  const d = await get(`/api/chart/${t}`);
+  if (d.missing) { lineChart($("#chart"), {bars: []}); $("#chartnote").textContent = `${t}: no está en mis datos.`; return; }
+  lineChart($("#chart"), d);
+  $("#chartnote").textContent = `${t} · ${d.bars.length} sesiones · ${d.source} · ■ = fecha de filing (${d.filings.length}) · clic en un ■ abre el filing`;
+}
+
+async function loadWatch() {
+  const w = await get("/api/watchlist");
+  $("#tickers").innerHTML = w.map(x => `<button aria-pressed="false">${esc(x.ticker)}</button>`).join("");
+  $("#tickers").querySelectorAll("button").forEach(b => b.onclick = () => showChart(b.textContent));
+  $("#watchtable").innerHTML = "<table><tr><th>Ticker</th><th class=n>Cierre</th><th class=n>Cambio</th><th>Fecha · fuente</th></tr>" +
+    w.map(x => x.missing ? `<tr><td>${x.ticker}</td><td colspan=3 class=muted>no está en mis datos</td></tr>` :
+      `<tr><td>${x.ticker}</td><td class=n>$${num(x.close)}</td><td class=n>${pct(x.pct)}</td><td class=muted>${x.date} · ${esc(x.source)}</td></tr>`).join("") + "</table>";
+  const first = w.find(x => !x.missing); if (first) showChart(current || first.ticker);
+}
+
+async function loadMarkets() {
+  const d = await get("/api/markets");
+  let h = "<table><tr><th>Índice</th><th class=n>Cierre</th><th class=n>Día</th></tr>" +
+    d.indices.map(x => x.missing ? `<tr><td>${x.ticker}</td><td colspan=2 class=muted>no está en mis datos</td></tr>` :
+      `<tr><td title="${esc(x.source)} ${x.date}">${x.ticker}</td><td class=n>$${num(x.close)}</td><td class=n>${pct(x.pct)}</td></tr>`).join("") + "</table>";
+  h += "<table style='margin-top:10px'><tr><th>Tasa</th><th class=n>Último</th><th class=n>Cambio</th></tr>";
+  for (const [k, v] of Object.entries(d.rates)) {
+    if (typeof v === "string") { h += `<tr><td>${k}</td><td colspan=2 class=muted>no está en mis datos</td></tr>`; continue; }
+    const label = k === "T10Y2Y" ? "Curva 10a−2a" : k === "DGS2" ? "Tesoro 2a" : "Tesoro 10a";
+    const flag = k === "T10Y2Y" && v.latest < 0 ? ` <span class="down" title="Curva invertida">⚠ invertida</span>` : "";
+    h += `<tr><td title="FRED ${k}, ${v.date}">${label}${flag}</td><td class=n>${v.latest >= 0 && k === "T10Y2Y" ? "+" : ""}${num(v.latest)}%</td>` +
+         `<td class=n>${v.change == null ? "—" : (v.change >= 0 ? "+" : "−") + num(Math.abs(v.change)) }</td></tr>`;
+  }
+  $("#marketsbody").innerHTML = h + `</table><div class="muted">FRED · fecha en el tooltip de cada fila</div>`;
+}
+
+async function loadMacro() {
+  const d = await get("/api/macro");
+  let h = "<table><tr><th>Serie</th><th class=n>Último</th><th class=n>1ª impr.</th><th class=n>Revisión</th></tr>";
+  for (const [k, v] of Object.entries(d.series)) {
+    if (typeof v === "string") { h += `<tr><td>${k}</td><td colspan=3 class=muted>no está en mis datos</td></tr>`; continue; }
+    h += `<tr><td title="${esc(v.title)}">${k}<div class=muted>${v.date}${v.next_release ? " · próx. " + v.next_release : ""}</div></td>` +
+         `<td class=n>${num(v.latest)}</td><td class=n>${num(v.first_print)}</td><td class=n>${v.revision == null ? "—" : (v.revision >= 0 ? "+" : "−") + num(Math.abs(v.revision))}</td></tr>`;
+  }
+  h += "</table><h2 style='margin-top:10px'>Calendario</h2>";
+  h += d.calendar.length ? "<table>" + d.calendar.map(c => `<tr><td>${c.date}</td><td>${esc(c.release_name)}</td><td class=muted>${esc(c.series)}</td></tr>`).join("") + "</table>" : "<div class=muted>Sin fechas en mis datos.</div>";
+  $("#macrobody").innerHTML = h;
+}
+
+async function loadFilings() {
+  const f = await get("/api/filings");
+  $("#filingsbody").innerHTML = f.length ? "<table><tr><th>Filing</th><th class=n>Score</th></tr>" + f.map(x =>
+    `<tr><td><b>${esc(x.ticker)}</b> <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.form)}</a> ${esc(x.item_labels.join("; "))}` +
+    `<div class=muted>${x.accepted_at ? esc(et(x.accepted_at)) : esc(x.filing_date)} · ${esc(x.accn)}</div></td><td class=n>${num(x.score, 0)}</td></tr>`).join("") + "</table>"
+    : "<div class=muted>Sin filings recientes en mis datos.</div>";
+}
+
+function renderScreen(r) {
+  if (r.error) return `<pre>${esc(r.sql)}</pre><div class="down">${esc(r.error)}</div>`;
+  if (typeof r.rows === "string") return `<pre>${esc(r.sql)}</pre><div class=muted>No está en mis datos.</div>`;
+  return `<pre>${esc(r.sql)}</pre><table><tr>${r.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>` +
+    r.rows.map(row => "<tr>" + r.columns.map(c => `<td class="${typeof row[c] === "number" ? "n" : ""}">${typeof row[c] === "number" ? num(row[c]) : esc(row[c])}</td>`).join("") + "</tr>").join("") +
+    `</table><div class=muted>${r.rows.length} filas · ${esc(r.source)}</div>`;
+}
+$("#preset").onchange = e => { if (e.target.value) $("#sql").value = e.target.value; };
+$("#run").onclick = async () => { $("#screenout").innerHTML = renderScreen(await post("/api/screen", {sql: $("#sql").value})); };
+
+// ---- barra de comandos / preguntas ----
+function showAnswer(html) { $("#answerbody").innerHTML = html; $("#answer").style.display = "block"; }
+$("#answer .close").onclick = () => $("#answer").style.display = "none";
+function faHtml(d) {
+  if (d.result) return `<p>${esc(d.ticker)}: no está en mis datos.</p>`;
+  let h = `<h2>${esc(d.ticker)} · ${esc(d.company?.name || "")} <span class="key">FA</span></h2><table><tr><th>Concepto</th><th class=n>TTM / último</th><th>Fuente</th></tr>`;
+  for (const [k, v] of Object.entries(d.concepts)) {
+    const x = v.ttm || v.latest; if (!x || typeof x === "string") { h += `<tr><td>${k}</td><td colspan=2 class=muted>no está en mis datos</td></tr>`; continue; }
+    const s = x.sources[x.sources.length - 1];
+    h += `<tr><td>${k}<div class=muted>${esc(x.method)}</div></td><td class=n>${k === "eps_diluted" ? "$" + num(x.value) : big(x.value)}</td>` +
+         `<td class=muted>${esc(s.form)}, filed ${esc(s.filed)}<br>${esc(s.accn)}</td></tr>`;
+  }
+  return h + "</table>";
+}
+$("#ask").onsubmit = async e => {
+  e.preventDefault();
+  const q = $("#q").value.trim(); if (!q) return;
+  const m = q.toUpperCase().match(/^([A-Z.]{1,6})\s+(GP|DES|FA)$/);
+  if (m && m[2] === "GP") { showChart(m[1]); $("#watch").scrollIntoView({behavior: "smooth"}); return; }
+  if (m) { showAnswer(faHtml(await get(`/api/fa/${m[1]}`))); return; }
+  if (/^ECO$/i.test(q)) return $("#macro").scrollIntoView({behavior: "smooth"});
+  if (/^(TOP|CN)$/i.test(q)) return $("#filings").scrollIntoView({behavior: "smooth"});
+  if (/^EQS\b/i.test(q)) { const sql = q.slice(3).trim(); if (sql) { $("#sql").value = sql; $("#run").click(); } return $("#screener").scrollIntoView({behavior: "smooth"}); }
+  showAnswer(`<p class=muted>Pensando con tus herramientas…</p>`);
+  const r = await post("/api/ask", {question: q});
+  showAnswer(md(r.answer || "") + (r.calls?.length ? `<details><summary class=muted>${r.calls.length} llamadas a herramientas</summary><pre>${esc(r.calls.map(c => c.tool + " " + JSON.stringify(c.input)).join("\n"))}</pre></details>` : ""));
+};
+
+// ---- arranque ----
+$("#theme").onclick = () => { const r = document.documentElement; const dark = getComputedStyle(r).colorScheme === "dark"; r.dataset.theme = dark ? "light" : "dark"; if (current) showChart(current); };
+setInterval(() => $("#clock").textContent = new Date().toLocaleString("es-MX", {timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short"}) + " ET", 1000);
+(async () => {
+  const s = await get("/api/status");
+  if (s.demo) $("#demo").innerHTML = `<span class="demo" title="Datos sintéticos de prueba, no reales">DEMO · datos ficticios</span>`;
+  const b = await get("/api/brief");
+  $("#briefbody").innerHTML = b.markdown ? md(b.markdown) : "<p class=muted>Aún no hay brief. Corre <code>python cli.py brief</code>.</p>";
+  await Promise.all([loadWatch(), loadMarkets(), loadMacro(), loadFilings()]);
+  $("#run").click();
+})();
+window.onresize = () => current && showChart(current);
+</script>
+</body>
+</html>

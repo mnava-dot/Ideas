@@ -1,0 +1,8 @@
+.env
+store/*.duckdb
+store/*.duckdb.wal
+briefs/*.md
+!briefs/README.md
+__pycache__/
+briefs/**/*.md
+.pytest_cache/

@@ -1,0 +1,11 @@
+# Una acción por línea. Empieza con diez nombres (guía, sección 05).
+AAPL
+MSFT
+NVDA
+AMZN
+GOOGL
+META
+JPM
+XOM
+WMT
+COST
